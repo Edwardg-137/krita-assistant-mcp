@@ -1,0 +1,47 @@
+# Planeación local: no se publica.
+planeacion/
+
+# Respaldos y corridas de prueba dentro de la carpeta de trabajo.
+.krita-backups/
+.krita-tests/
+
+# Entornos y cachés de Python.
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.pytest-tmp/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+dist/
+build/
+pip-wheel-metadata/
+
+# Secretos y token local del puente.
+.env
+.env.*
+token
+*.token
+
+# Windows.
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Editores.
+.idea/
+.vscode/
+*.swp
+
+# Documentos de Krita que no forman parte del código.
+*.kra
+*.krz
