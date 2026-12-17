@@ -3,7 +3,9 @@
 import inspect
 import json
 
+from krita_assistant_mcp.ciclo import ejecutar_etapa
 from krita_assistant_mcp.diseno import ErrorDiseno, crear_o_actualizar, leer, registrar_accion
+from krita_assistant_mcp.etapas import ErrorEtapa, resolver as resolver_etapa
 from krita_assistant_mcp.flujo import cliente_por_defecto, ejecutar
 from krita_assistant_mcp.puente import ErrorKrita
 from krita_assistant_mcp.respaldos import ErrorRespaldo, respaldar_si_aplica
@@ -12,7 +14,7 @@ from krita_assistant_plugin.catalogo import TODOS, nombre_herramienta
 from krita_assistant_plugin.pinceles import PresetAmbiguo, PresetAusente
 from krita_assistant_plugin.referencias import ErrorReferencia
 
-_FALLOS = (ErrorKrita, ErrorRespaldo, ErrorReferencia, ErrorDiseno, PresetAusente, PresetAmbiguo, ValueError)
+_FALLOS = (ErrorKrita, ErrorRespaldo, ErrorReferencia, ErrorDiseno, ErrorEtapa, PresetAusente, PresetAmbiguo, ValueError)
 
 
 def _texto(resultado) -> str:
@@ -64,9 +66,9 @@ PARAMETROS = {
     "capa.listar": [],
     "capa.seleccionar": [("capa", str, _REQUERIDO)],
     "capa.renombrar": [("capa", str, _REQUERIDO), ("nombre", str, _REQUERIDO)],
-    "capa.mover": [("capa", str, _REQUERIDO), ("destino", str | None, None), ("padre", str | None, None), ("x", int | None, None), ("y", int | None, None), ("dx", int | None, None), ("dy", int | None, None)],
+    "capa.mover": [("capa", str, _REQUERIDO), ("destino", str | None, None), ("padre", str | None, None), ("debajo_de", str | None, None), ("x", int | None, None), ("y", int | None, None), ("dx", int | None, None), ("dy", int | None, None)],
     "capa.opacidad": [("capa", str, _REQUERIDO), ("opacidad", float, _REQUERIDO)],
-    "capa.modo_fusion": [("capa", str, _REQUERIDO), ("modo", str, _REQUERIDO)],
+    "capa.modo_fusion": [("capa", str, _REQUERIDO), ("modo", str | None, None), ("heredar_alfa", bool | None, None)],
     "capa.visibilidad": [("capa", str, _REQUERIDO), ("visible", bool, True)],
     "capa.bloqueo": [("capa", str, _REQUERIDO), ("bloqueada", bool, True)],
     "capa.duplicar": [("capa", str, _REQUERIDO), ("nombre", str | None, None)],
@@ -126,9 +128,9 @@ DESCRIPCIONES = {
     "capa.listar": "Lista las capas de abajo arriba, con hijos.",
     "capa.seleccionar": "Activa una capa por nombre o id.",
     "capa.renombrar": "Cambia el nombre de una capa.",
-    "capa.mover": "Mueve una capa en el lienzo (x, y) o en la pila (destino: arriba, abajo, subir, bajar).",
+    "capa.mover": "Mueve una capa en el lienzo (x, y) o en la pila (destino: arriba, abajo, subir, bajar). debajo_de la deja justo bajo otra capa.",
     "capa.opacidad": "Fija la opacidad de una capa entre 0 y 1.",
-    "capa.modo_fusion": "Fija el modo de fusión de una capa, por ejemplo multiply o normal.",
+    "capa.modo_fusion": "Fija el modo de fusión de una capa, por ejemplo multiply o normal. heredar_alfa la recorta con la capa de debajo.",
     "capa.visibilidad": "Muestra u oculta una capa.",
     "capa.bloqueo": "Bloquea o desbloquea una capa.",
     "capa.duplicar": "Duplica una capa.",
@@ -267,6 +269,124 @@ def krita_capa_referencia(nombre: str, capa: str | None = None) -> str:
     return _correr("capa.referencia", {"nombre": nombre, "capa": capa})
 
 
+def etapa_resolver(
+    comando: str,
+    ruta: str | None = None,
+    tipo: str | None = None,
+    tipo_capa: str | None = None,
+    trazo: str | None = None,
+    rol: str | None = None,
+    preset: str | None = None,
+    presion: bool | None = None,
+    estilo: str | None = None,
+    nombre_capa: str | None = None,
+) -> str:
+    """Resuelve capa, trazo, rol y presión de una etapa sin tocar Krita ni el .kra."""
+    try:
+        return _texto(
+            resolver_etapa(
+                comando,
+                ruta=ruta,
+                tipo=tipo,
+                capa=tipo_capa,
+                trazo=trazo,
+                rol=rol,
+                preset=preset,
+                presion=presion,
+                estilo=estilo,
+                nombre_capa=nombre_capa,
+                workspace=workspace_actual(),
+            )
+        )
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def etapa_ejecutar(
+    comando: str,
+    ruta: str | None = None,
+    indicacion: str | None = None,
+    tipo: str | None = None,
+    tipo_capa: str | None = None,
+    trazo: str | None = None,
+    rol: str | None = None,
+    preset: str | None = None,
+    presion: bool | None = None,
+    nombre_capa: str | None = None,
+    puntos: list | None = None,
+    svg: str | None = None,
+    color: str | None = None,
+    tamano: float | None = None,
+    opacidad: float | None = None,
+    zonas: list | None = None,
+    estilo: str | None = None,
+    master: str | None = None,
+    crear_master: bool = False,
+    preparar_lienzo: bool = False,
+    grupos: list | None = None,
+    ancho: int | None = None,
+    alto: int | None = None,
+    titulo: str | None = None,
+    lienzo: str | None = None,
+    sujeto: str | None = None,
+    proporciones: str | None = None,
+    referencias: str | None = None,
+    pendientes: str | None = None,
+    decision: str | None = None,
+    fps: str | None = None,
+    capas_captura: list | None = None,
+    modo_fusion: str | None = None,
+    heredar_alfa: bool | None = None,
+) -> str:
+    """Ejecuta /idea, /boceto, /huesos, /volumenes, /lineart, /color, /sombras, /detalles o /revisar.
+
+    Los de escritura leen el diseño, respaldan el .kra, capturan, pintan con el rol
+    resuelto, vuelven a capturar y anotan ## Registro. /revisar solo lee y captura.
+    """
+    try:
+        return _texto(
+            ejecutar_etapa(
+                comando,
+                ruta=ruta,
+                indicacion=indicacion,
+                tipo=tipo,
+                tipo_capa=tipo_capa,
+                trazo=trazo,
+                rol=rol,
+                preset=preset,
+                presion=presion,
+                nombre_capa=nombre_capa,
+                puntos=puntos,
+                svg=svg,
+                color=color,
+                tamano=tamano,
+                opacidad=opacidad,
+                zonas=zonas,
+                estilo=estilo,
+                master=master,
+                crear_master=crear_master,
+                preparar_lienzo=preparar_lienzo,
+                grupos=grupos,
+                ancho=ancho,
+                alto=alto,
+                titulo=titulo,
+                lienzo=lienzo,
+                sujeto=sujeto,
+                proporciones=proporciones,
+                referencias=referencias,
+                pendientes=pendientes,
+                decision=decision,
+                fps=fps,
+                capas_captura=capas_captura,
+                modo_fusion=modo_fusion,
+                heredar_alfa=heredar_alfa,
+                workspace=workspace_actual(),
+            )
+        )
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
 def registrar_herramientas(mcp) -> None:
     if set(PARAMETROS) != set(TODOS):
         faltan = sorted(set(TODOS) - set(PARAMETROS))
@@ -280,3 +400,5 @@ def registrar_herramientas(mcp) -> None:
     mcp.add_tool(design_registrar_accion, structured_output=False)
     mcp.add_tool(krita_respaldar, structured_output=False)
     mcp.add_tool(krita_capa_referencia, structured_output=False)
+    mcp.add_tool(etapa_resolver, structured_output=False)
+    mcp.add_tool(etapa_ejecutar, structured_output=False)

@@ -2,13 +2,13 @@
 
 Servidor MCP libre (MIT) que conecta Cursor (Grok Build) con Krita 5.3+ para asistir el dibujo. La IA propone trazos y capas editables dentro de Krita. El artista revisa, corrige o deshace cada paso.
 
-Esta entrega es la **Etapa 1**: el puente local y un corte vertical que ya se puede probar de punta a punta.
+Esta entrega es la **Etapa 3**: los nueve comandos de dibujo y revisión, sobre el puente, los 59 handlers, los respaldos y el `.design.md` de las etapas anteriores.
 
 ## Qué es
 
 - Un servidor MCP en Python que habla por `stdio` con el IDE.
-- Un complemento de Krita que ejecuta cuatro operaciones reales sobre el documento abierto.
-- Trazos hechos con el motor de pinceles de Krita (`Node.paintPath`), así cada trazo queda en un solo paso nativo de historial.
+- Un complemento de Krita que ejecuta las operaciones sobre el documento abierto: documento, capas, pinceles, trazos, selección, filtros, SVG y línea de tiempo.
+- Trazos hechos con el motor de pinceles de Krita. `paintPath` deja el trazo en un solo paso de historial; `paintLine` lleva presión y se deshace de un golpe.
 
 ## Qué no es
 
@@ -104,9 +104,31 @@ Además del corte de la etapa 1, el servidor cubre el control del documento, las
 - Los roles `boceto`, `tinta`, `relleno`, `sombra`, `detalle` y `borrador` se resuelven por nombre exacto contra los presets instalados. Si el `.design.md` nombra un preset que existe, ese gana. Si no, se usa la lista del rol y, al final, `b)_Basic-1`.
 - `krita_capa_referencia` crea o marca una capa `referencia:` bloqueada y oculta. Exportar capas o cortar una hoja falla si alguna capa de referencia está visible o desbloqueada.
 
+## Etapa 3
+
+Nueve prompts MCP: `idea`, `boceto`, `huesos`, `volumenes`, `lineart`, `color`, `sombras`, `detalles` y `revisar`. En Cursor se invocan como `/idea`, `/boceto` y el resto igual.
+
+La ficha de cada etapa (capa en dibujo y en animación, trazo, rol, si es solo lectura y lo que no debe hacer) vive en un solo sitio para que `/animar` y la batería de pruebas la reutilicen. Manda el prompt, luego `## Etapas` y `## Pinceles` de `<trabajo>.design.md`, luego el master y al final el valor por defecto.
+
+| Comando | Capa por defecto | Trazo por defecto | Rol |
+| :--- | :--- | :--- | :--- |
+| `idea` | Ninguna | No dibuja | — |
+| `boceto` | Raster | `paintPath` (un Ctrl+Z) | boceto |
+| `huesos` | Vector SVG en dibujo; raster en animación | Formas SVG, o `paintPath` en raster | boceto |
+| `volumenes` | Vector SVG en dibujo; raster en animación | Formas SVG, o `paintPath` en raster | boceto |
+| `lineart` | Raster (vector si el prompt pide curvas) | `paintLine` con presión | tinta |
+| `color` | Raster, debajo del lineart | Relleno | relleno |
+| `sombras` | Raster recortada, debajo del lineart | `paintLine` suave, o `paintPath` si el estilo es cel | sombra |
+| `detalles` | Raster | `paintLine` con presión | detalle |
+| `revisar` | Ninguna | Solo lectura | — |
+
+`etapa_ejecutar` es la herramienta de esos comandos. En los de escritura el ciclo es fijo: leer el master y el `.design.md`, copiar el `.kra` a `.krita-backups/`, capturar, pintar con el pincel del rol, volver a capturar y anotar `## Registro`. `idea` solo prepara el lienzo o los grupos si el prompt lo pide, y no pisa `## Decisiones`. `revisar` captura y devuelve el diseño para contrastarlo; no dibuja, no mueve capas, no toca el `.kra` y no crea un respaldo.
+
+`etapa_resolver` muestra la ficha ya resuelta, sin llamar a Krita. Las capas `referencia:` siguen bloqueadas, ocultas y fuera de estos comandos. Ningún comando genera imágenes.
+
 ## Estado
 
-Etapa 2 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los 15 comandos de dibujo y animación (`/idea`, `/boceto`, …) llegan en las etapas siguientes.
+Etapa 3 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Faltan los comandos de animación, `/animar` y `/exportar`, y la batería automática de capturas.
 
 ## Licencia
 

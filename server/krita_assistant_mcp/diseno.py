@@ -65,6 +65,17 @@ class _Doc:
         else:
             self.secciones[i] = (self.secciones[i][0], texto)
 
+    def poner_antes(self, nombre, cuerpo, ancla):
+        if self.indice(nombre) is not None:
+            self.poner(nombre, cuerpo)
+            return
+        texto = "" if cuerpo is None else str(cuerpo).strip("\n")
+        i = self.indice(ancla)
+        if i is None:
+            self.secciones.append((nombre, texto))
+        else:
+            self.secciones.insert(i, (nombre, texto))
+
 
 def _lleno(valor) -> bool:
     if valor is None:
@@ -157,7 +168,7 @@ def _filas(cuerpo: str):
         celdas = [celda.strip() for celda in linea.strip().strip("|").split("|")]
         if not celdas or not celdas[0] or set(celdas[0]) <= set("-: "):
             continue
-        if celdas[0].lower() in {"uso", "rol", "capa"}:
+        if celdas[0].lower() in {"uso", "rol", "capa", "etapa"}:
             continue
         filas.append(celdas)
     return filas
@@ -187,6 +198,40 @@ def _paleta(cuerpo: str) -> list:
     return salida
 
 
+def _etapas(cuerpo: str) -> dict:
+    """Filas de `## Etapas`: capa, trazo, rol y presión por comando."""
+    salida = {}
+    for celdas in _filas(cuerpo):
+        nombre = celdas[0].strip().lower().lstrip("/")
+        if not nombre:
+            continue
+        datos = {}
+        for clave, indice in (("capa", 1), ("trazo", 2), ("rol", 3), ("presion", 4)):
+            if len(celdas) > indice and celdas[indice].strip():
+                datos[clave] = celdas[indice].strip()
+        salida[nombre] = datos
+    return salida
+
+
+def _tabla_etapas(etapas: dict) -> str:
+    lineas = [
+        "| etapa | capa | trazo | rol | presión |",
+        "| :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for nombre, datos in etapas.items():
+        lineas.append(
+            "| %s | %s | %s | %s | %s |"
+            % (
+                nombre,
+                datos.get("capa") or "",
+                datos.get("trazo") or "",
+                datos.get("rol") or "",
+                datos.get("presion") or "",
+            )
+        )
+    return "\n".join(lineas)
+
+
 def _viñetas(cuerpo: str) -> list:
     return [linea.strip()[2:].strip() for linea in (cuerpo or "").splitlines() if linea.strip().startswith("- ")]
 
@@ -204,6 +249,7 @@ def interpretar(doc: _Doc, master: bool = False) -> dict:
         "textos": textos,
         "pinceles": _pinceles(doc.cuerpo("Pinceles") or ""),
         "paleta": _paleta(doc.cuerpo("Paleta") or ""),
+        "etapas": _etapas(doc.cuerpo("Etapas") or ""),
         "decisiones": _viñetas(doc.cuerpo("Decisiones") or doc.cuerpo("Reglas y decisiones") or ""),
         "registro": _viñetas(doc.cuerpo("Registro") or ""),
     }
@@ -500,6 +546,36 @@ def linea_registro(momento, comando, capas=None, respaldo=None, nota="") -> str:
         capas_txt,
         respaldo_txt,
     )
+
+
+def guardar_ajustes_etapa(ruta, comando, ajustes=None, pinceles=None, workspace=None) -> dict:
+    """Anota en `## Etapas` o en `## Pinceles` un parámetro que el prompt acaba de fijar.
+
+    No borra filas ni decisiones. Solo completa la fila de este comando.
+    """
+    workspace = workspace or workspace_actual()
+    path = exigir_design(ruta, workspace)
+    if not path.is_file():
+        raise ErrorDiseno("No existe %s." % path.name)
+    if es_master(path):
+        raise ErrorDiseno("Los ajustes de una etapa se guardan en el .design.md del trabajo.")
+    ajustes = {clave: valor for clave, valor in dict(ajustes or {}).items() if _lleno(valor)}
+    pinceles = dict(pinceles or {})
+    if not ajustes and not pinceles:
+        return leer(path, workspace)
+    doc = parsear(path.read_text(encoding="utf-8"))
+    if ajustes:
+        actual = _etapas(doc.cuerpo("Etapas") or "")
+        fila = dict(actual.get(comando) or {})
+        for clave in ("capa", "trazo", "rol", "presion"):
+            if clave in ajustes:
+                fila[clave] = str(ajustes[clave])
+        actual[comando] = fila
+        doc.poner_antes("Etapas", _tabla_etapas(actual), "Registro")
+    if pinceles:
+        _fusionar_pinceles(doc, pinceles)
+    path.write_text(serializar(doc), encoding="utf-8")
+    return leer(path, workspace)
 
 
 def registrar_accion(ruta, comando, capas=None, respaldo=None, nota="", momento=None, workspace=None) -> dict:

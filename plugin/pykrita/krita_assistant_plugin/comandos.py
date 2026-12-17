@@ -356,6 +356,8 @@ def _svg_seguro(svg):
         raise ErrorPuente("El SVG supera 2 MB.")
     if _SVG_PELIGRO.search(svg) or "@import" in svg:
         raise ErrorPuente("El SVG no puede incluir DOCTYPE, ENTITY, scripts ni importaciones.")
+    if re.search(r"<\s*image\b", svg, re.I) or "data:image" in svg.lower():
+        raise ErrorPuente("El SVG no puede incrustar imágenes.")
     if _HREF_EXTERNO.search(svg):
         raise ErrorPuente("El SVG no puede enlazar recursos externos.")
     return svg
@@ -419,6 +421,23 @@ def _reordenar(doc, nodo, params):
         padre.addChildNode(hermanos[0], nodo)
     else:
         padre.addChildNode(nodo, encima)
+
+
+def _colocar_debajo(nodo, ancla):
+    if nodo == ancla:
+        raise ErrorPuente("Una capa no puede quedar debajo de sí misma.")
+    padre = ancla.parentNode()
+    nodo.remove()
+    hijos = list(padre.childNodes())
+    if ancla not in hijos:
+        raise ErrorPuente("No se pudo colocar la capa debajo de %s." % ancla.name())
+    indice = hijos.index(ancla)
+    if indice > 0:
+        padre.addChildNode(nodo, hijos[indice - 1])
+    else:
+        padre.addChildNode(nodo, ancla)
+        ancla.remove()
+        padre.addChildNode(ancla, nodo)
 
 
 def _poner_debajo(doc, nuevo, nodo):
@@ -732,9 +751,19 @@ def capa_opacidad(params):
 
 def capa_modo_fusion(params):
     modo = str(params.get("modo") or "").strip()
-    if not modo:
+    heredar = params.get("heredar_alfa")
+    if heredar is not None and not isinstance(heredar, bool):
+        heredar = str(heredar).strip().lower() in {"1", "true", "si", "sí", "yes"}
+    if not modo and heredar is None:
         raise ErrorPuente("Falta el modo de fusión.")
-    return _ajustar("capa.modo_fusion", params, lambda _doc, nodo: nodo.setBlendingMode(modo))
+
+    def aplicar(_doc, nodo):
+        if modo:
+            nodo.setBlendingMode(modo)
+        if heredar is not None and hasattr(nodo, "setInheritAlpha"):
+            nodo.setInheritAlpha(bool(heredar))
+
+    return _ajustar("capa.modo_fusion", params, aplicar)
 
 
 def capa_visibilidad(params):
@@ -752,12 +781,14 @@ def capa_mover(params):
         nodo = _encontrar(doc, params.get("capa"))
         if nodo.locked():
             raise ErrorPuente("La capa está bloqueada.")
+        if params.get("debajo_de"):
+            _colocar_debajo(nodo, _encontrar(doc, params["debajo_de"]))
         if any(params.get(clave) is not None for clave in ("x", "y", "dx", "dy")):
             posicion = nodo.position()
             x = int(params["x"]) if params.get("x") is not None else posicion.x()
             y = int(params["y"]) if params.get("y") is not None else posicion.y()
             nodo.move(x + int(params.get("dx") or 0), y + int(params.get("dy") or 0))
-        if any(params.get(clave) for clave in ("destino", "padre")):
+        if any(params.get(clave) for clave in ("destino", "padre")) and not params.get("debajo_de"):
             _reordenar(doc, nodo, params)
         _refrescar(doc)
         return _info(nodo, False)

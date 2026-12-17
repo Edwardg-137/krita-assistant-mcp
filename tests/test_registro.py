@@ -46,9 +46,21 @@ def test_registra_el_corte_de_la_etapa_1_y_las_herramientas_nuevas():
         "krita_capa_referencia",
         "krita_trazo_linea",
         "krita_documento_crear",
+        "etapa_resolver",
+        "etapa_ejecutar",
     } <= nombres
-    assert len(nombres) == 68
-    assert [prompt.name for prompt in prompts] == ["boceto"]
+    assert len(nombres) == 70
+    assert [prompt.name for prompt in prompts] == [
+        "idea",
+        "boceto",
+        "huesos",
+        "volumenes",
+        "lineart",
+        "color",
+        "sombras",
+        "detalles",
+        "revisar",
+    ]
     texto = _texto_prompt(boceto)
     assert "krita_capturar_lienzo" in texto
     assert texto.count("krita_capturar_lienzo") >= 2

@@ -17,11 +17,12 @@ mcp = MCPServer(
     version=__version__,
     log_level="WARNING",
     instructions=(
-        "Asistente de dibujo para Krita. Las herramientas leen y pintan el documento abierto "
-        "con trazos editables. Antes de un comando de escritura sobre un .kra del workspace se "
-        "guarda una copia en .krita-backups/. Lee <trabajo>.design.md si existe: la instrucción "
-        "del prompt manda sobre ese archivo, luego sobre el master enlazado y al final sobre los "
-        "valores por defecto. Mira el lienzo antes y después de pintar. No hay generación de imágenes."
+        "Asistente de dibujo para Krita. Los prompts idea, boceto, huesos, volumenes, lineart, "
+        "color, sombras, detalles y revisar cubren el dibujo. etapa_ejecutar lee el diseño, "
+        "respalda el .kra en .krita-backups/, captura antes y después, pinta con el rol de pincel "
+        "resuelto y anota ## Registro. revisar solo lee y captura. La instrucción del prompt manda "
+        "sobre <trabajo>.design.md, luego sobre el master y al final sobre el valor por defecto. "
+        "Las capas referencia: se quedan bloqueadas y ocultas. No hay generación de imágenes."
     ),
 )
 
@@ -198,31 +199,11 @@ def krita_deshacer() -> str:
     return str(resultado.get("mensaje") or "Se deshizo el último paso.")
 
 
-@mcp.prompt(
-    name="boceto",
-    title="Boceto",
-    description="Dibuja un boceto simple en una capa raster nueva y vuelve a mirar el lienzo.",
-)
-def boceto(indicacion: str = "masas generales, línea de acción y encuadre") -> str:
-    """Dibuja un boceto simple en una capa raster nueva y comprueba el lienzo."""
-    return (
-        "Eres el asistente de dibujo dentro de Krita. El usuario pide un boceto: %s.\n\n"
-        "Haz solo el boceto. No entintes, no colorees y no modifiques capas de lineart ni de color. "
-        "No generes imágenes: el resultado son trazos editables en Krita.\n\n"
-        "Pasos:\n"
-        "1. Llama a krita_capturar_lienzo para ver el documento activo.\n"
-        "2. Llama a krita_pintar_trazo con nombre_capa «Boceto» y puntos [x, y] del boceto "
-        "(línea de acción y masas generales). La herramienta crea la capa raster si no existe "
-        "y pinta con el motor de pinceles mediante paintPath, un solo Ctrl+Z por llamada.\n"
-        "3. Vuelve a llamar a krita_capturar_lienzo y compara proporciones y encuadre con lo pedido.\n"
-        "4. Si el boceto no corresponde, llama a krita_deshacer y corrige con otro trazo.\n"
-        % indicacion
-    )
-
-
+from krita_assistant_mcp.etapas import registrar_prompts
 from krita_assistant_mcp.herramientas import registrar_herramientas
 
 registrar_herramientas(mcp)
+registrar_prompts(mcp)
 
 
 def main() -> None:
