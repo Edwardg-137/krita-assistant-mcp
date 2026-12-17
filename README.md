@@ -1,0 +1,105 @@
+# krita-assistant-mcp
+
+Servidor MCP libre (MIT) que conecta Cursor (Grok Build) con Krita 5.3+ para asistir el dibujo. La IA propone trazos y capas editables dentro de Krita. El artista revisa, corrige o deshace cada paso.
+
+Esta entrega es la **Etapa 1**: el puente local y un corte vertical que ya se puede probar de punta a punta.
+
+## Qué es
+
+- Un servidor MCP en Python que habla por `stdio` con el IDE.
+- Un complemento de Krita que ejecuta cuatro operaciones reales sobre el documento abierto.
+- Trazos hechos con el motor de pinceles de Krita (`Node.paintPath`), así cada trazo queda en un solo paso nativo de historial.
+
+## Qué no es
+
+- No genera imágenes ni incluye proveedores de IA generativa.
+- No ejecuta código arbitrario dentro de Krita: no hay `eval` ni una consola remota.
+- No corre un modelo propio: usa el modelo del cliente MCP.
+- No pisa trabajo a mano. Si el documento cambió en Krita después del último paso de la IA, `krita_deshacer` se niega.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    Cursor["Cursor / Grok Build"] -- "MCP stdio" --> Servidor["Servidor Python"]
+    Servidor -- "127.0.0.1 + token" --> Plugin["Complemento de Krita"]
+    Plugin --> Documento["Documento abierto"]
+```
+
+El complemento escucha solo en `127.0.0.1`. Cada petición lleva un token secreto (`KRITA_MCP_TOKEN` o un archivo en el perfil del usuario). El socket encola el trabajo y un temporizador lo ejecuta en el hilo de la interfaz de Krita.
+
+## Herramientas de esta etapa
+
+| Herramienta | Qué hace |
+| :--- | :--- |
+| `krita_ping` | Comprueba la conexión, la versión de Krita y el documento activo. |
+| `krita_capturar_lienzo` | Devuelve el documento o la capa activa en PNG para que el modelo vea el lienzo. |
+| `krita_pintar_trazo` | Crea o selecciona una capa raster, apaga *Instant Preview* un momento, espera a que el lienzo quede libre y pinta con `paintPath`. |
+| `krita_deshacer` | Deshace el último paso de IA con la pila del complemento, que a su vez usa el historial nativo de Krita. |
+
+El prompt MCP `boceto` (en Cursor, `/boceto`) pide capturar el lienzo, pintar un boceto en una capa nueva y volver a capturar.
+
+## Instalación en Windows 11
+
+Hace falta Python 3.10 o posterior **del sistema** para el servidor. Krita usa su propio Python para el complemento; no instales el SDK de MCP dentro de Krita.
+
+```powershell
+git clone https://github.com/Edwardg-137/krita-assistant-mcp.git
+cd krita-assistant-mcp
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+Copia el contenido de `plugin\pykrita\` a `%APPDATA%\krita\pykrita\`:
+
+- `krita_assistant_plugin.desktop`
+- la carpeta `krita_assistant_plugin\`
+
+En Krita 5.3.4: **Configuración → Configurar Krita → Gestor de complementos de Python**, activa **Asistente de Krita** y reinicia Krita. Abre o crea un documento. La barra de estado debe decir que el puente escucha en `127.0.0.1:47321`.
+
+En Cursor (Grok Build), añade el servidor en `%USERPROFILE%\.cursor\mcp.json` (o en la configuración MCP). La guía paso a paso está en [`docs/instalacion.md`](docs/instalacion.md).
+
+```json
+{
+  "mcpServers": {
+    "krita-assistant": {
+      "command": "C:\\ruta\\krita-assistant-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "krita_assistant_mcp"]
+    }
+  }
+}
+```
+
+Abre Krita antes que Cursor la primera vez: el complemento crea el token en `%LOCALAPPDATA%\krita-assistant-mcp\token` y el servidor lo lee de ahí. Si defines `KRITA_MCP_TOKEN`, tiene que verlo tanto Krita (variable de usuario de Windows) como el bloque `env` de `mcp.json`.
+
+| Variable | Defecto | Uso |
+| :--- | :--- | :--- |
+| `KRITA_MCP_HOST` | `127.0.0.1` | Solo loopback. Cualquier otra dirección se rechaza. |
+| `KRITA_MCP_PORT` | `47321` | El mismo valor en Krita y en el servidor. |
+| `KRITA_MCP_TOKEN` | archivo local | Secreto compartido, mínimo 16 caracteres. |
+
+## Probar el corte
+
+Con Krita abierto en un documento y el servidor conectado en Cursor:
+
+1. Pide `krita_ping` y comprueba la versión (5.3.x) y el nombre del documento.
+2. Pide `krita_capturar_lienzo` y confirma que el modelo recibe el PNG.
+3. Pide un trazo, por ejemplo de `(100, 100)` a `(400, 300)` en la capa `Boceto`. Debe verse en Krita y `Ctrl+Z` deshace el trazo.
+4. Pide `krita_deshacer` para revertir el último paso de IA (si esa llamada creó la capa, también la quita).
+5. Invoca el prompt `/boceto` y anota cómo lo muestra Cursor.
+
+Las pruebas automáticas no abren Krita:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+## Estado
+
+Etapa 1 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los comandos de dibujo y animación posteriores, los archivos `.design.md` y los respaldos automáticos no forman parte de esta entrega.
+
+## Licencia
+
+MIT, copyright (c) 2026 Jorge Eduardo González Martínez.
+
+El puente, la espera a que el lienzo quede libre y el trazo con `paintPath` adaptan código de [KritaPilot](https://github.com/jowinjohnchemban/kritapilot) (MIT, copyright (c) 2026 KritaPilot contributors). El aviso está en [`LICENSE`](LICENSE) y en los archivos derivados.

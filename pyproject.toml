@@ -1,0 +1,29 @@
+[project]
+name = "krita-assistant-mcp"
+version = "0.1.0"
+description = "Servidor MCP para asistir el dibujo en Krita desde Cursor (Grok Build)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jorge Eduardo González Martínez" }]
+dependencies = [
+    "mcp>=2.0,<3",
+    "pillow>=10",
+    "pytest>=8",
+]
+
+[project.scripts]
+krita-assistant-mcp = "krita_assistant_mcp.servidor:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["server", "plugin/pykrita"]
+include = ["krita_assistant_mcp*", "krita_assistant_plugin*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["server", "plugin/pykrita"]

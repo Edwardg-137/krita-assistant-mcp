@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=krita_assistant_plugin
+X-Python-2-Compatible=false
+Name=Asistente de Krita
+Comment=Puente local con token para krita-assistant-mcp. Solo escucha en 127.0.0.1.
