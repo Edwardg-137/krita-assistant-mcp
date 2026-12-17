@@ -25,7 +25,9 @@ SOFTWARE.
 Atribución
 
 Partes del puente local, de la espera a que el lienzo quede libre, del conteo
-de pasos del historial y del trazo con Node.paintPath están adaptadas de
+de pasos del historial, de los trazos con Node.paintPath y Node.paintLine, de
+las operaciones de documento, capas, selección, filtros, vectores SVG y
+animación, y de las máscaras de píxel del acabado están adaptadas de
 KritaPilot (https://github.com/jowinjohnchemban/kritapilot), publicado bajo la
 licencia MIT:
 

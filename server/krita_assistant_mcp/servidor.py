@@ -1,4 +1,4 @@
-"""Servidor MCP por stdio. Cuatro herramientas y el prompt boceto."""
+"""Servidor MCP por stdio. Herramientas de Krita, respaldos y .design.md."""
 
 import base64
 
@@ -18,8 +18,10 @@ mcp = MCPServer(
     log_level="WARNING",
     instructions=(
         "Asistente de dibujo para Krita. Las herramientas leen y pintan el documento abierto "
-        "con trazos editables. Mira el lienzo con krita_capturar_lienzo antes y después de pintar. "
-        "No hay generación de imágenes."
+        "con trazos editables. Antes de un comando de escritura sobre un .kra del workspace se "
+        "guarda una copia en .krita-backups/. Lee <trabajo>.design.md si existe: la instrucción "
+        "del prompt manda sobre ese archivo, luego sobre el master enlazado y al final sobre los "
+        "valores por defecto. Mira el lienzo antes y después de pintar. No hay generación de imágenes."
     ),
 )
 
@@ -216,6 +218,11 @@ def boceto(indicacion: str = "masas generales, línea de acción y encuadre") ->
         "4. Si el boceto no corresponde, llama a krita_deshacer y corrige con otro trazo.\n"
         % indicacion
     )
+
+
+from krita_assistant_mcp.herramientas import registrar_herramientas
+
+registrar_herramientas(mcp)
 
 
 def main() -> None:

@@ -94,9 +94,19 @@ Las pruebas automáticas no abren Krita:
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+## Etapa 2
+
+Además del corte de la etapa 1, el servidor cubre el control del documento, las capas, los pinceles, los trazos, la selección, los filtros, el SVG, la línea de tiempo y el acabado (59 operaciones). No hay generación de imágenes.
+
+- `trazo.linea` y `trazo.tinta` pintan con `paintLine` y presión. Apagan *Instant Preview*, esperan a que el lienzo quede libre y anotan cuántos pasos nativos creó Krita. `krita_deshacer` los revierte todos de un golpe.
+- Antes de un comando que modifica un `.kra` ya guardado en la carpeta de trabajo, el servidor copia el archivo a `.krita-backups/<nombre>_YYYY-MM-DD_HH-MM-SS.kra`. `krita_respaldar` hace esa copia a mano.
+- `<trabajo>.design.md` se lee, se crea y se actualiza sin borrar `## Decisiones` ni el texto editado a mano. Si `## Trabajo` enlaza `master-<nombre>.design.md`, esas reglas se heredan. Manda el prompt, luego el archivo del trabajo, luego el master y al final el valor por defecto. `design_leer`, `design_crear_o_actualizar` y `design_registrar_accion` exponen ese archivo.
+- Los roles `boceto`, `tinta`, `relleno`, `sombra`, `detalle` y `borrador` se resuelven por nombre exacto contra los presets instalados. Si el `.design.md` nombra un preset que existe, ese gana. Si no, se usa la lista del rol y, al final, `b)_Basic-1`.
+- `krita_capa_referencia` crea o marca una capa `referencia:` bloqueada y oculta. Exportar capas o cortar una hoja falla si alguna capa de referencia está visible o desbloqueada.
+
 ## Estado
 
-Etapa 1 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los comandos de dibujo y animación posteriores, los archivos `.design.md` y los respaldos automáticos no forman parte de esta entrega.
+Etapa 2 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los 15 comandos de dibujo y animación (`/idea`, `/boceto`, …) llegan en las etapas siguientes.
 
 ## Licencia
 

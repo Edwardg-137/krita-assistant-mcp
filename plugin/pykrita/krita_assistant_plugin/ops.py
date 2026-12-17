@@ -24,10 +24,8 @@ except ImportError:
     from PyQt5.QtWidgets import QAbstractItemView
 
 from .errores import ErrorPuente
-from .pila import PilaIA
+from .history import PILA
 from .validacion import validar_captura, validar_trazo
-
-PILA = PilaIA()
 PRESETS_BOCETO = ("c)_Pencil-2", "c)_Pencil-1_Hard", "b)_Basic-1")
 
 
@@ -394,9 +392,11 @@ def despachar(metodo, params):
         "trazo.pintar": pintar,
         "historial.deshacer": deshacer,
     }
-    funcion = funciones.get(metodo)
-    if funcion is None:
-        raise ErrorPuente("Método desconocido: %s" % metodo)
     if not isinstance(params, dict):
         raise ErrorPuente("Los parámetros deben ser un objeto.")
+    funcion = funciones.get(metodo)
+    if funcion is None:
+        from .comandos import despachar_comando
+
+        return despachar_comando(metodo, params)
     return funcion(params)

@@ -1,0 +1,569 @@
+"""Lectura y escritura de `<trabajo>.design.md` y `master-<nombre>.design.md`.
+
+La precedencia de una decisión es: instrucción del prompt, el archivo del
+trabajo, el master enlazado y, al final, el valor por defecto del servidor.
+Las entradas de `## Decisiones` solo se agregan. El texto que el usuario
+escribió a mano se conserva.
+"""
+
+import re
+from datetime import datetime
+from pathlib import Path
+
+from krita_assistant_mcp.rutas import resolver_en_workspace, workspace_actual
+from krita_assistant_plugin.pinceles import ROLES
+
+_TITULO = re.compile(r"^#\s+(.+?)\s*$")
+_SECCION = re.compile(r"^##\s+(.+?)\s*$")
+_CAMPO = re.compile(r"^(\s*-\s*)([^:]+):(.*)$")
+APPEND_ONLY = {"decisiones", "reglas y decisiones"}
+PROSA = {
+    "Sujeto",
+    "Estilo",
+    "Proporciones",
+    "Referencias",
+    "Pendientes",
+    "Identidad y sujeto",
+}
+PINCELES_INICIALES = {
+    "boceto": "c)_Pencil-2",
+    "tinta": "d)_Ink-3_Gpen",
+    "relleno": "b)_Basic-1",
+    "sombra": "b)_Airbrush_Soft",
+    "detalle": "b)_Basic-5_Size_Opacity",
+    "borrador": "a)_Eraser_Circle",
+}
+
+
+class ErrorDiseno(ValueError):
+    """El archivo de diseño no se puede leer o no está en la carpeta de trabajo."""
+
+
+class _Doc:
+    def __init__(self, titulo, secciones):
+        self.titulo = titulo
+        self.secciones = secciones
+
+    def indice(self, nombre):
+        clave = nombre.strip().lower()
+        for i, (titulo, _cuerpo) in enumerate(self.secciones):
+            if titulo.strip().lower() == clave:
+                return i
+        return None
+
+    def cuerpo(self, nombre):
+        i = self.indice(nombre)
+        if i is None:
+            return None
+        return self.secciones[i][1]
+
+    def poner(self, nombre, cuerpo):
+        i = self.indice(nombre)
+        texto = "" if cuerpo is None else str(cuerpo).strip("\n")
+        if i is None:
+            self.secciones.append((nombre, texto))
+        else:
+            self.secciones[i] = (self.secciones[i][0], texto)
+
+
+def _lleno(valor) -> bool:
+    if valor is None:
+        return False
+    if isinstance(valor, str):
+        return valor.strip() != ""
+    if isinstance(valor, (list, dict)):
+        return len(valor) > 0
+    return True
+
+
+def precedencia(prompt, trabajo, master, defecto=None):
+    """Devuelve (valor, origen) con origen en prompt, trabajo, master o defecto."""
+    if prompt is not None and not (isinstance(prompt, str) and prompt.strip() == ""):
+        return prompt, "prompt"
+    if _lleno(trabajo):
+        return trabajo, "trabajo"
+    if _lleno(master):
+        return master, "master"
+    return defecto, "defecto"
+
+
+def exigir_design(ruta, workspace=None) -> Path:
+    try:
+        path = resolver_en_workspace(ruta, workspace)
+    except ValueError as exc:
+        raise ErrorDiseno(str(exc)) from exc
+    if not path.name.endswith(".design.md"):
+        raise ErrorDiseno("El archivo tiene que llamarse <trabajo>.design.md o master-<nombre>.design.md.")
+    return path
+
+
+def es_master(ruta: Path) -> bool:
+    return ruta.name.startswith("master-")
+
+
+def parsear(texto: str) -> _Doc:
+    lineas = texto.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    titulo = ""
+    secciones = []
+    actual = None
+    cuerpo = []
+    for linea in lineas:
+        titulo_doc = _TITULO.match(linea) if actual is None and not secciones else None
+        seccion = _SECCION.match(linea)
+        if titulo_doc and not titulo:
+            titulo = titulo_doc.group(1).strip()
+            continue
+        if seccion:
+            if actual is not None:
+                secciones.append((actual, "\n".join(cuerpo).strip("\n")))
+            actual = seccion.group(1).strip()
+            cuerpo = []
+            continue
+        if actual is None:
+            if linea.strip() and not titulo:
+                titulo = linea.strip("# ").strip()
+            continue
+        cuerpo.append(linea)
+    if actual is not None:
+        secciones.append((actual, "\n".join(cuerpo).strip("\n")))
+    return _Doc(titulo or "Sin título", secciones)
+
+
+def serializar(doc: _Doc) -> str:
+    partes = ["# " + (doc.titulo or "Sin título"), ""]
+    for nombre, cuerpo in doc.secciones:
+        partes.append("## " + nombre)
+        if cuerpo.strip():
+            partes.append(cuerpo.strip("\n"))
+        partes.append("")
+    return "\n".join(partes).rstrip() + "\n"
+
+
+def _campos(cuerpo: str) -> dict:
+    salida = {}
+    for linea in (cuerpo or "").splitlines():
+        encontrado = _CAMPO.match(linea)
+        if not encontrado:
+            continue
+        salida[encontrado.group(2).strip().lower()] = encontrado.group(3).strip()
+    return salida
+
+
+def _filas(cuerpo: str):
+    filas = []
+    for linea in (cuerpo or "").splitlines():
+        if not linea.strip().startswith("|"):
+            continue
+        celdas = [celda.strip() for celda in linea.strip().strip("|").split("|")]
+        if not celdas or not celdas[0] or set(celdas[0]) <= set("-: "):
+            continue
+        if celdas[0].lower() in {"uso", "rol", "capa"}:
+            continue
+        filas.append(celdas)
+    return filas
+
+
+def _pinceles(cuerpo: str) -> dict:
+    salida = {}
+    for celdas in _filas(cuerpo):
+        rol = celdas[0].strip().lower()
+        preset = celdas[1].strip() if len(celdas) > 1 else ""
+        detalle = celdas[2].strip() if len(celdas) > 2 else ""
+        notas = celdas[3].strip() if len(celdas) > 3 else ""
+        salida[rol] = {"preset": preset, "detalle": detalle, "notas": notas}
+    return salida
+
+
+def _paleta(cuerpo: str) -> list:
+    salida = []
+    for celdas in _filas(cuerpo):
+        salida.append(
+            {
+                "uso": celdas[0],
+                "color": celdas[1] if len(celdas) > 1 else "",
+                "notas": celdas[2] if len(celdas) > 2 else "",
+            }
+        )
+    return salida
+
+
+def _viñetas(cuerpo: str) -> list:
+    return [linea.strip()[2:].strip() for linea in (cuerpo or "").splitlines() if linea.strip().startswith("- ")]
+
+
+def interpretar(doc: _Doc, master: bool = False) -> dict:
+    textos = {}
+    for nombre, _cuerpo in doc.secciones:
+        if nombre in PROSA or nombre.lower() in APPEND_ONLY:
+            textos[nombre] = doc.cuerpo(nombre) or ""
+    campos = _campos(doc.cuerpo("Trabajo") or "")
+    return {
+        "titulo": doc.titulo,
+        "master": master,
+        "campos": campos,
+        "textos": textos,
+        "pinceles": _pinceles(doc.cuerpo("Pinceles") or ""),
+        "paleta": _paleta(doc.cuerpo("Paleta") or ""),
+        "decisiones": _viñetas(doc.cuerpo("Decisiones") or doc.cuerpo("Reglas y decisiones") or ""),
+        "registro": _viñetas(doc.cuerpo("Registro") or ""),
+    }
+
+
+def _texto(vista, nombre):
+    return (vista.get("textos") or {}).get(nombre, "")
+
+
+def efecto(trabajo: dict, maestro: dict | None) -> dict:
+    maestro = maestro or {}
+
+    def prosa(origen, heredado):
+        valor, fuente = precedencia(None, _texto(trabajo, origen).strip(), _texto(maestro, heredado).strip(), "")
+        return {"valor": valor, "origen": fuente}
+
+    pinceles = {}
+    roles = set(trabajo.get("pinceles") or {}) | set(maestro.get("pinceles") or {}) | set(ROLES)
+    for rol in roles:
+        pedido_trabajo = ((trabajo.get("pinceles") or {}).get(rol) or {}).get("preset")
+        pedido_master = ((maestro.get("pinceles") or {}).get(rol) or {}).get("preset")
+        preset, fuente = precedencia(None, pedido_trabajo, pedido_master, None)
+        if preset:
+            pinceles[rol] = {"preset": preset, "origen": fuente}
+    tipo, origen_tipo = precedencia(None, (trabajo.get("campos") or {}).get("tipo"), None, "dibujo")
+    return {
+        "tipo": tipo,
+        "origen_tipo": origen_tipo,
+        "lienzo": (trabajo.get("campos") or {}).get("lienzo") or "",
+        "master": (trabajo.get("campos") or {}).get("master") or "",
+        "sujeto": prosa("Sujeto", "Identidad y sujeto"),
+        "estilo": prosa("Estilo", "Estilo"),
+        "proporciones": prosa("Proporciones", "Proporciones"),
+        "pinceles": pinceles,
+        "paleta": trabajo.get("paleta") or maestro.get("paleta") or [],
+    }
+
+
+def _cargar_maestro(enlace, carpeta, workspace):
+    if not enlace:
+        return None, None
+    try:
+        ruta = resolver_en_workspace(carpeta / enlace, workspace)
+    except ValueError:
+        return None, "El master enlazado queda fuera de la carpeta de trabajo."
+    if not ruta.is_file():
+        return None, "No se encontró el master %s." % enlace
+    if not ruta.name.endswith(".design.md"):
+        return None, "El master tiene que ser un archivo .design.md."
+    maestro = interpretar(parsear(ruta.read_text(encoding="utf-8")), master=True)
+    maestro["ruta"] = str(ruta)
+    return maestro, None
+
+
+def leer(ruta, workspace=None) -> dict:
+    workspace = workspace or workspace_actual()
+    path = exigir_design(ruta, workspace)
+    if not path.is_file():
+        raise ErrorDiseno("No existe %s." % path.name)
+    doc = parsear(path.read_text(encoding="utf-8"))
+    vista = interpretar(doc, master=es_master(path))
+    vista["ruta"] = str(path)
+    maestro, aviso = (None, None)
+    if not es_master(path):
+        maestro, aviso = _cargar_maestro(vista["campos"].get("master"), path.parent, workspace)
+    vista["maestro"] = maestro
+    vista["aviso_master"] = aviso
+    vista["efectivo"] = efecto(vista, maestro)
+    return vista
+
+
+def valor(clave, *, prompt=None, trabajo=None, master=None, defecto=None, workspace=None):
+    """Resuelve `estilo` o `pincel.<rol>` con la precedencia del sistema."""
+    if isinstance(trabajo, (str, Path)):
+        trabajo = leer(trabajo, workspace)
+    if isinstance(master, (str, Path)):
+        master = interpretar(parsear(Path(master).read_text(encoding="utf-8")), master=True)
+    trabajo = trabajo or {}
+    if master is None:
+        master = trabajo.get("maestro") or {}
+    if clave.startswith("pincel."):
+        rol = clave.split(".", 1)[1].strip().lower()
+        pedido_trabajo = ((trabajo.get("pinceles") or {}).get(rol) or {}).get("preset")
+        pedido_master = ((master.get("pinceles") or {}).get(rol) or {}).get("preset")
+        return precedencia(prompt, pedido_trabajo, pedido_master, defecto)
+    mapa = {
+        "estilo": ("Estilo", "Estilo"),
+        "sujeto": ("Sujeto", "Identidad y sujeto"),
+        "proporciones": ("Proporciones", "Proporciones"),
+        "referencias": ("Referencias", "Referencias"),
+    }
+    if clave in mapa:
+        origen, heredado = mapa[clave]
+        return precedencia(
+            prompt,
+            _texto(trabajo, origen).strip(),
+            _texto(master, heredado).strip(),
+            defecto,
+        )
+    return precedencia(
+        prompt,
+        (trabajo.get("campos") or {}).get(clave),
+        (master.get("campos") or {}).get(clave) if master else None,
+        defecto,
+    )
+
+
+def _tabla_pinceles(pinceles: dict) -> str:
+    lineas = [
+        "| rol | preset en Krita | tamaño / opacidad | notas |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for rol in list(ROLES) + [nombre for nombre in pinceles if nombre not in ROLES]:
+        datos = pinceles.get(rol) or {}
+        lineas.append(
+            "| %s | %s | %s | %s |"
+            % (rol, datos.get("preset") or "", datos.get("detalle") or "", datos.get("notas") or "")
+        )
+    return "\n".join(lineas)
+
+
+def _tabla_paleta(filas) -> str:
+    lineas = ["| uso | color (hex) | notas |", "| :--- | :--- | :--- |"]
+    for fila in filas:
+        lineas.append("| %s | %s | %s |" % (fila.get("uso") or "", fila.get("color") or "", fila.get("notas") or ""))
+    return "\n".join(lineas)
+
+
+def _plantilla_trabajo(titulo, archivo) -> _Doc:
+    pinceles = {rol: {"preset": PINCELES_INICIALES[rol], "detalle": "", "notas": ""} for rol in ROLES}
+    secciones = [
+        (
+            "Trabajo",
+            "\n".join(
+                [
+                    "- archivo: %s" % archivo,
+                    "- master: ",
+                    "- tipo: dibujo",
+                    "- lienzo: ",
+                    "- fps y duración: ",
+                ]
+            ),
+        ),
+        ("Sujeto", ""),
+        ("Estilo", ""),
+        ("Proporciones", ""),
+        ("Paleta", _tabla_paleta([])),
+        ("Pinceles", _tabla_pinceles(pinceles)),
+        ("Capas", "| capa | tipo | etapa | creada por | bloqueada |\n| :--- | :--- | :--- | :--- | :--- |"),
+        ("Referencias", ""),
+        ("Decisiones", "- YYYY-MM-DD: qué se decidió y por qué."),
+        ("Registro", ""),
+        ("Pendientes", ""),
+    ]
+    return _Doc(titulo, secciones)
+
+
+def _plantilla_master(titulo) -> _Doc:
+    pinceles = {rol: {"preset": PINCELES_INICIALES[rol], "detalle": "", "notas": ""} for rol in ROLES}
+    secciones = [
+        ("Identidad y sujeto", ""),
+        ("Estilo", ""),
+        ("Proporciones", ""),
+        ("Paleta", _tabla_paleta([])),
+        ("Pinceles", _tabla_pinceles(pinceles)),
+        ("Reglas y decisiones", "- YYYY-MM-DD: qué no cambia y por qué."),
+        ("Archivos vinculados", ""),
+    ]
+    return _Doc(titulo, secciones)
+
+
+def _actualizar_campos(doc: _Doc, cambios: dict):
+    cuerpo = doc.cuerpo("Trabajo")
+    if cuerpo is None:
+        cuerpo = ""
+    mapa = {}
+    for clave in ("archivo", "master", "tipo", "lienzo", "fps y duración"):
+        if clave in cambios and cambios[clave] is not None:
+            mapa[clave] = cambios[clave]
+    if "fps" in cambios and cambios["fps"] is not None:
+        mapa["fps y duración"] = cambios["fps"]
+    lineas = cuerpo.splitlines() if cuerpo else []
+    vistas = set()
+    nuevas = []
+    for linea in lineas:
+        encontrado = _CAMPO.match(linea)
+        if not encontrado:
+            nuevas.append(linea)
+            continue
+        clave = encontrado.group(2).strip().lower()
+        if clave in mapa:
+            vistas.add(clave)
+            nuevas.append("%s%s: %s" % (encontrado.group(1), encontrado.group(2).strip(), mapa[clave]))
+        else:
+            nuevas.append(linea)
+    for clave, valor in mapa.items():
+        if clave not in vistas:
+            nuevas.append("- %s: %s" % (clave, valor))
+    doc.poner("Trabajo", "\n".join(nuevas).strip("\n"))
+
+
+def _agregar_viñetas(doc: _Doc, seccion: str, entradas):
+    if not entradas:
+        return
+    cuerpo = doc.cuerpo(seccion)
+    lineas = [] if cuerpo is None else cuerpo.splitlines()
+    existentes = {linea.strip() for linea in lineas}
+    for entrada in entradas:
+        texto = str(entrada).strip()
+        if not texto:
+            continue
+        if not texto.startswith("- "):
+            texto = "- " + texto
+        if texto in existentes:
+            continue
+        lineas.append(texto)
+        existentes.add(texto)
+    doc.poner(seccion, "\n".join(lineas).strip("\n"))
+
+
+def _fusionar_pinceles(doc: _Doc, nuevos: dict):
+    if not nuevos:
+        return
+    actual = _pinceles(doc.cuerpo("Pinceles") or "")
+    for rol, datos in nuevos.items():
+        rol = str(rol).strip().lower()
+        previo = actual.get(rol) or {"preset": "", "detalle": "", "notas": ""}
+        if isinstance(datos, str):
+            datos = {"preset": datos}
+        for clave in ("preset", "detalle", "notas"):
+            if clave in datos and datos[clave] is not None:
+                previo[clave] = datos[clave]
+        actual[rol] = previo
+    doc.poner("Pinceles", _tabla_pinceles(actual))
+
+
+def _fusionar_paleta(doc: _Doc, filas):
+    if not filas:
+        return
+    actual = {fila["uso"].strip().lower(): fila for fila in _paleta(doc.cuerpo("Paleta") or "")}
+    orden = [fila["uso"].strip().lower() for fila in _paleta(doc.cuerpo("Paleta") or "")]
+    for fila in filas:
+        uso = str(fila.get("uso") or "").strip()
+        if not uso:
+            continue
+        clave = uso.lower()
+        previo = actual.get(clave) or {"uso": uso, "color": "", "notas": ""}
+        previo["uso"] = uso
+        if fila.get("color") is not None:
+            previo["color"] = fila["color"]
+        if fila.get("notas") is not None:
+            previo["notas"] = fila["notas"]
+        if clave not in actual:
+            orden.append(clave)
+        actual[clave] = previo
+    doc.poner("Paleta", _tabla_paleta([actual[clave] for clave in orden]))
+
+
+def _aplicar(doc: _Doc, cambios: dict, master: bool):
+    if cambios.get("titulo"):
+        doc.titulo = str(cambios["titulo"]).strip()
+    if not master:
+        _actualizar_campos(doc, cambios)
+    prosa = {
+        "sujeto": "Identidad y sujeto" if master else "Sujeto",
+        "estilo": "Estilo",
+        "proporciones": "Proporciones",
+        "referencias": "Referencias",
+        "pendientes": "Pendientes",
+        "identidad": "Identidad y sujeto",
+    }
+    for clave, seccion in prosa.items():
+        if clave in cambios and cambios[clave] is not None:
+            doc.poner(seccion, cambios[clave])
+    decisiones = cambios.get("decisiones") or []
+    if cambios.get("decision"):
+        decisiones = list(decisiones) + [cambios["decision"]]
+    _agregar_viñetas(doc, "Reglas y decisiones" if master else "Decisiones", decisiones)
+    if master:
+        _agregar_viñetas(doc, "Archivos vinculados", cambios.get("vinculos") or [])
+    _fusionar_pinceles(doc, cambios.get("pinceles") or {})
+    _fusionar_paleta(doc, cambios.get("paleta") or [])
+
+
+def linea_registro(momento, comando, capas=None, respaldo=None, nota="") -> str:
+    cuando = momento or datetime.now()
+    capas_txt = ", ".join(str(capa) for capa in capas) if capas else "ninguna"
+    respaldo_txt = str(respaldo) if respaldo else "sin respaldo"
+    extra = (" " + nota.strip()) if nota and nota.strip() else ""
+    return "- %s — `%s`:%s capas %s, respaldo %s." % (
+        cuando.strftime("%Y-%m-%d %H:%M"),
+        comando,
+        extra,
+        capas_txt,
+        respaldo_txt,
+    )
+
+
+def registrar_accion(ruta, comando, capas=None, respaldo=None, nota="", momento=None, workspace=None) -> dict:
+    """Añade una línea a `## Registro` sin tocar `## Decisiones`."""
+    workspace = workspace or workspace_actual()
+    path = exigir_design(ruta, workspace)
+    if not path.is_file():
+        raise ErrorDiseno("No existe %s. Créalo antes de registrar la acción." % path.name)
+    if es_master(path):
+        raise ErrorDiseno("El registro de acciones vive en el .design.md del trabajo, no en el master.")
+    doc = parsear(path.read_text(encoding="utf-8"))
+    decisiones = doc.cuerpo("Decisiones")
+    if doc.indice("Registro") is None:
+        doc.poner("Registro", "")
+    _agregar_viñetas(doc, "Registro", [linea_registro(momento, comando, capas, respaldo, nota).lstrip("- ")])
+    if doc.cuerpo("Decisiones") != decisiones:
+        doc.poner("Decisiones", decisiones)
+    path.write_text(serializar(doc), encoding="utf-8")
+    return leer(path, workspace)
+
+
+def _vincular_master(ruta_master, nombre_trabajo, workspace, cambios_master):
+    if ruta_master.is_file():
+        doc = parsear(ruta_master.read_text(encoding="utf-8"))
+    else:
+        doc = _plantilla_master(ruta_master.stem)
+    _aplicar(doc, {"vinculos": [nombre_trabajo], **(cambios_master or {})}, master=True)
+    ruta_master.parent.mkdir(parents=True, exist_ok=True)
+    ruta_master.write_text(serializar(doc), encoding="utf-8")
+
+
+def crear_o_actualizar(ruta, cambios=None, workspace=None, momento=None, crear_master=False) -> dict:
+    """Crea el archivo o actualiza solo los campos pedidos, conservando el resto."""
+    workspace = workspace or workspace_actual()
+    cambios = dict(cambios or {})
+    path = exigir_design(ruta, workspace)
+    master = es_master(path)
+    if path.is_file():
+        doc = parsear(path.read_text(encoding="utf-8"))
+    elif master:
+        doc = _plantilla_master(cambios.get("titulo") or path.stem)
+    else:
+        archivo = path.name[: -len(".design.md")] + ".kra"
+        doc = _plantilla_trabajo(cambios.get("titulo") or archivo[: -len(".kra")], archivo)
+        if "archivo" not in cambios:
+            cambios["archivo"] = archivo
+    _aplicar(doc, cambios, master)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(serializar(doc), encoding="utf-8")
+    if not master and (cambios.get("master") or crear_master):
+        enlace = cambios.get("master") or _campos(doc.cuerpo("Trabajo") or "").get("master")
+        if enlace and crear_master:
+            try:
+                ruta_master = resolver_en_workspace(path.parent / enlace, workspace)
+            except ValueError as exc:
+                raise ErrorDiseno(str(exc)) from exc
+            if not ruta_master.name.endswith(".design.md"):
+                raise ErrorDiseno("El master tiene que ser un archivo .design.md.")
+            _vincular_master(ruta_master, path.name, workspace, cambios.get("master_cambios"))
+        elif enlace:
+            try:
+                ruta_master = resolver_en_workspace(path.parent / enlace, workspace)
+            except ValueError:
+                ruta_master = None
+            if ruta_master is not None and ruta_master.is_file():
+                _vincular_master(ruta_master, path.name, workspace, None)
+    return leer(path, workspace)
