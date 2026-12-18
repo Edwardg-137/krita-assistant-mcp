@@ -1,6 +1,6 @@
 [project]
 name = "krita-assistant-mcp"
-version = "0.4.0"
+version = "1.0.0"
 description = "Servidor MCP para asistir el dibujo y la animación cuadro a cuadro en Krita desde Cursor (Grok Build)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 krita-assistant-mcp = "krita_assistant_mcp.servidor:main"
+krita-assistant-probar = "krita_assistant_mcp.pruebas_manuales:main"
 
 [build-system]
 requires = ["setuptools>=68"]

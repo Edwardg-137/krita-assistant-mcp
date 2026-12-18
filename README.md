@@ -1,47 +1,77 @@
 # krita-assistant-mcp
 
-Servidor MCP libre (MIT) que conecta Cursor (Grok Build) con Krita 5.3+ para asistir el dibujo y la animación cuadro a cuadro. La IA propone trazos y capas editables dentro de Krita. El artista revisa, corrige o deshace cada paso.
+Servidor MCP libre (MIT) que conecta un IDE o un CLI con Krita 5.3+ para asistir el dibujo y la animación cuadro a cuadro. La versión 1.0.0 trae los 15 comandos del flujo, de la idea a la exportación.
 
-Esta entrega es la **Etapa 4**: los 15 comandos de la v1. Suma la animación (`poses-clave`, `transicion`, `timing`, `limpieza`), la pausa de `/animar` en el servidor y `/exportar`.
+El modelo propone trazos, capas y fotogramas editables dentro de Krita. Quien dibuja revisa, corrige o deshace cada paso. El resultado no es una imagen plana pegada encima del lienzo.
 
 ## Qué es
 
-- Un servidor MCP en Python que habla por `stdio` con el IDE.
-- Un complemento de Krita que ejecuta las operaciones sobre el documento abierto: documento, capas, pinceles, trazos, selección, filtros, SVG y línea de tiempo.
-- Trazos hechos con el motor de pinceles de Krita. `paintPath` deja el trazo en un solo paso de historial; `paintLine` lleva presión y se deshace de un golpe.
+- Un servidor MCP en Python. Habla por `stdio` con Cursor (Grok Build) u otro cliente MCP.
+- Un complemento de Krita que ejecuta esas órdenes sobre el documento abierto: capas, pinceles, trazos, selección, filtros, SVG y línea de tiempo.
+- Un archivo hermano `<trabajo>.design.md` para que el siguiente paso respete el estilo, la paleta y las decisiones ya tomadas.
+- Trazos del motor de pinceles de Krita. `paintPath` deja el trazo en un solo paso de historial. `paintLine` lleva presión y el servidor lo deshace de un golpe.
 
 ## Qué no es
 
-- No genera imágenes ni incluye proveedores de IA generativa.
-- No ejecuta código arbitrario dentro de Krita: no hay `eval` ni una consola remota.
-- No corre un modelo propio: usa el modelo del cliente MCP.
-- No pisa trabajo a mano. Si el documento cambió en Krita después del último paso de la IA, `krita_deshacer` se niega.
+- No genera imágenes ni incluye proveedores de IA generativa. Si hace falta una referencia, va a una capa `referencia:` bloqueada y oculta, y `/exportar` no la saca.
+- No corre un modelo propio: usa el modelo del IDE o del CLI.
+- No ejecuta código arbitrario dentro de Krita. No hay `eval` ni una consola remota.
+- No pisa trabajo a mano. Antes de modificar un `.kra` guardado en la carpeta de trabajo, copia el archivo a `.krita-backups/`. Si el documento cambió en Krita después del último paso de la IA, `krita_deshacer` se niega.
+
+## Requisitos
+
+- Windows 11.
+- Krita 5.3.4 (el complemento apunta a Krita 5.3 o posterior).
+- Python 3.10 o posterior **del sistema**, para el servidor. Krita usa el Python que trae consigo; no instales el SDK de MCP dentro de Krita.
+- Cursor con Grok Build, u otro cliente MCP que hable `stdio`.
+
+La guía paso a paso está en [`docs/instalacion.md`](docs/instalacion.md).
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
-    Cursor["Cursor / Grok Build"] -- "MCP stdio" --> Servidor["Servidor Python"]
+    IDE["IDE o CLI"] -- "MCP stdio" --> Servidor["Servidor Python"]
     Servidor -- "127.0.0.1 + token" --> Plugin["Complemento de Krita"]
     Plugin --> Documento["Documento abierto"]
+    Servidor <--> Carpeta["Carpeta de trabajo"]
 ```
 
-El complemento escucha solo en `127.0.0.1`. Cada petición lleva un token secreto (`KRITA_MCP_TOKEN` o un archivo en el perfil del usuario). El socket encola el trabajo y un temporizador lo ejecuta en el hilo de la interfaz de Krita.
+No hay una carpeta raíz fija. Los `.kra`, los `.design.md`, `.krita-backups/` y `.krita-tests/` viven en la carpeta donde esté abierto el IDE o el CLI.
 
-## Herramientas de esta etapa
+El complemento escucha solo en `127.0.0.1`. Cada petición lleva un token secreto (`KRITA_MCP_TOKEN` o el archivo que crea Krita en `%LOCALAPPDATA%\krita-assistant-mcp\token`). El detalle del protocolo, los pinceles, las capas de referencia y cómo añadir un comando está en [`docs/arquitectura.md`](docs/arquitectura.md).
 
-| Herramienta | Qué hace |
+## Los 15 comandos
+
+En Cursor se invocan como `/idea`, `/boceto` y el resto igual. La referencia de capas, trazos, presión y exportación está en [`docs/comandos.md`](docs/comandos.md).
+
+| Comando | Qué hace |
 | :--- | :--- |
-| `krita_ping` | Comprueba la conexión, la versión de Krita y el documento activo. |
-| `krita_capturar_lienzo` | Devuelve el documento o la capa activa en PNG para que el modelo vea el lienzo. |
-| `krita_pintar_trazo` | Crea o selecciona una capa raster, apaga *Instant Preview* un momento, espera a que el lienzo quede libre y pinta con `paintPath`. |
-| `krita_deshacer` | Deshace el último paso de IA con la pila del complemento, que a su vez usa el historial nativo de Krita. |
+| `idea` | Crea o actualiza el `.design.md`. No dibuja. Prepara el lienzo solo si el prompt lo pide. |
+| `boceto` | Masas y línea de acción en una capa raster, con un solo Ctrl+Z. |
+| `huesos` | Esqueleto guía. Vector SVG en dibujo estático; raster en animación. |
+| `volumenes` | Maniquí sobre los huesos. Misma excepción de capa que `huesos`. |
+| `lineart` | Línea limpia con tinta y presión. |
+| `color` | Colores base en capas propias, debajo del lineart. |
+| `sombras` | Luces y sombras en una capa aparte. |
+| `detalles` | Textura y acabado, sin cambiar la pose. |
+| `poses-clave` | Extremos y breakdowns en una capa raster animada, con papel cebolla. |
+| `transicion` | Intermedios, o el espacio y las guías para dibujarlos a mano. |
+| `timing` | Exposición y ritmo (en 1s, en 2s, pausas). No redibuja las poses. |
+| `limpieza` | Tinta final de cada fotograma en una capa nueva. |
+| `exportar` | PNG en dibujo. En animación, spritesheet y video, sin capas de referencia. |
+| `revisar` | Solo lectura: capturas y contraste con el `.design.md`. |
+| `animar` | Encadena etapas y se detiene entre una y otra hasta la aprobación en el chat. |
 
-El prompt MCP `boceto` (en Cursor, `/boceto`) pide capturar el lienzo, pintar un boceto en una capa nueva y volver a capturar.
+Manda la instrucción del prompt, luego `<trabajo>.design.md`, luego el `master-<nombre>.design.md` enlazado y, al final, el valor por defecto del servidor.
 
-## Instalación en Windows 11
+## `.design.md` y `master-*.design.md`
 
-Hace falta Python 3.10 o posterior **del sistema** para el servidor. Krita usa su propio Python para el complemento; no instales el SDK de MCP dentro de Krita.
+Junto a `Zarek-saltar.kra` vive `Zarek-saltar.design.md`. Ahí están el sujeto, el estilo, las proporciones, la paleta, los pinceles por rol, las capas y el registro de cada comando. Si el encabezado apunta a `master-zarek.design.md`, ese archivo guarda lo que no cambia de un dibujo a otro (identidad, paleta oficial, reglas).
+
+Las entradas de `## Decisiones` no se borran: solo se agregan. Al terminar un comando, `## Registro` anota la fecha, las capas y la ruta del respaldo.
+
+## Instalación rápida
 
 ```powershell
 git clone https://github.com/Edwardg-137/krita-assistant-mcp.git
@@ -50,14 +80,9 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-Copia el contenido de `plugin\pykrita\` a `%APPDATA%\krita\pykrita\`:
+Copia `plugin\pykrita\krita_assistant_plugin.desktop` y la carpeta `plugin\pykrita\krita_assistant_plugin` a `%APPDATA%\krita\pykrita\`. En Krita 5.3.4 activa **Asistente de Krita** en **Configuración → Configurar Krita → Gestor de complementos de Python** y reinicia Krita.
 
-- `krita_assistant_plugin.desktop`
-- la carpeta `krita_assistant_plugin\`
-
-En Krita 5.3.4: **Configuración → Configurar Krita → Gestor de complementos de Python**, activa **Asistente de Krita** y reinicia Krita. Abre o crea un documento. La barra de estado debe decir que el puente escucha en `127.0.0.1:47321`.
-
-En Cursor (Grok Build), añade el servidor en `%USERPROFILE%\.cursor\mcp.json` (o en la configuración MCP). La guía paso a paso está en [`docs/instalacion.md`](docs/instalacion.md).
+En `%USERPROFILE%\.cursor\mcp.json`:
 
 ```json
 {
@@ -70,7 +95,7 @@ En Cursor (Grok Build), añade el servidor en `%USERPROFILE%\.cursor\mcp.json` (
 }
 ```
 
-Abre Krita antes que Cursor la primera vez: el complemento crea el token en `%LOCALAPPDATA%\krita-assistant-mcp\token` y el servidor lo lee de ahí. Si defines `KRITA_MCP_TOKEN`, tiene que verlo tanto Krita (variable de usuario de Windows) como el bloque `env` de `mcp.json`.
+Abre Krita y un documento antes que el chat, para que el token ya exista. Sustituye la ruta por la tuya. En JSON cada barra invertida va duplicada.
 
 | Variable | Defecto | Uso |
 | :--- | :--- | :--- |
@@ -78,81 +103,44 @@ Abre Krita antes que Cursor la primera vez: el complemento crea el token en `%LO
 | `KRITA_MCP_PORT` | `47321` | El mismo valor en Krita y en el servidor. |
 | `KRITA_MCP_TOKEN` | archivo local | Secreto compartido, mínimo 16 caracteres. |
 
-## Probar el corte
+## Pruebas
 
-Con Krita abierto en un documento y el servidor conectado en Cursor:
-
-1. Pide `krita_ping` y comprueba la versión (5.3.x) y el nombre del documento.
-2. Pide `krita_capturar_lienzo` y confirma que el modelo recibe el PNG.
-3. Pide un trazo, por ejemplo de `(100, 100)` a `(400, 300)` en la capa `Boceto`. Debe verse en Krita y `Ctrl+Z` deshace el trazo.
-4. Pide `krita_deshacer` para revertir el último paso de IA (si esa llamada creó la capa, también la quita).
-5. Invoca el prompt `/boceto` y anota cómo lo muestra Cursor.
-
-Las pruebas automáticas no abren Krita:
+`pytest` no abre Krita. Cubre el protocolo, el `.design.md`, los respaldos, las capas de referencia, la pausa de `/animar` y el spritesheet.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-## Etapa 2
+La batería de inspección sí recorre los 15 comandos y deja un reporte para mirar a mano. Con Krita abierto y el complemento activo, desde la carpeta de trabajo:
 
-Además del corte de la etapa 1, el servidor cubre el control del documento, las capas, los pinceles, los trazos, la selección, los filtros, el SVG, la línea de tiempo y el acabado (59 operaciones). No hay generación de imágenes.
+```powershell
+.\.venv\Scripts\python.exe -m krita_assistant_mcp.pruebas_manuales
+```
 
-- `trazo.linea` y `trazo.tinta` pintan con `paintLine` y presión. Apagan *Instant Preview*, esperan a que el lienzo quede libre y anotan cuántos pasos nativos creó Krita. `krita_deshacer` los revierte todos de un golpe.
-- Antes de un comando que modifica un `.kra` ya guardado en la carpeta de trabajo, el servidor copia el archivo a `.krita-backups/<nombre>_YYYY-MM-DD_HH-MM-SS.kra`. `krita_respaldar` hace esa copia a mano.
-- `<trabajo>.design.md` se lee, se crea y se actualiza sin borrar `## Decisiones` ni el texto editado a mano. Si `## Trabajo` enlaza `master-<nombre>.design.md`, esas reglas se heredan. Manda el prompt, luego el archivo del trabajo, luego el master y al final el valor por defecto. `design_leer`, `design_crear_o_actualizar` y `design_registrar_accion` exponen ese archivo.
-- Los roles `boceto`, `tinta`, `relleno`, `sombra`, `detalle` y `borrador` se resuelven por nombre exacto contra los presets instalados. Si el `.design.md` nombra un preset que existe, ese gana. Si no, se usa la lista del rol y, al final, `b)_Basic-1`.
-- `krita_capa_referencia` crea o marca una capa `referencia:` bloqueada y oculta. Exportar capas o cortar una hoja falla si alguna capa de referencia está visible o desbloqueada.
+Sin Krita, el mismo recorrido usa un documento en memoria. Las capturas de ese modo no salen del motor de pinceles:
 
-## Etapa 3
+```powershell
+.\.venv\Scripts\python.exe -m krita_assistant_mcp.pruebas_manuales --simulado
+.\.venv\Scripts\python.exe -m krita_assistant_mcp.pruebas_manuales --comandos boceto,huesos
+```
 
-Nueve prompts MCP: `idea`, `boceto`, `huesos`, `volumenes`, `lineart`, `color`, `sombras`, `detalles` y `revisar`. En Cursor se invocan como `/idea`, `/boceto` y el resto igual.
+Tras `pip install -e .` el mismo programa se llama `krita-assistant-probar`. La salida queda en la carpeta actual:
 
-La ficha de cada etapa (capa en dibujo y en animación, trazo, rol, si es solo lectura y lo que no debe hacer) vive en un solo sitio para que `/animar` y la batería de pruebas la reutilicen. Manda el prompt, luego `## Etapas` y `## Pinceles` de `<trabajo>.design.md`, luego el master y al final el valor por defecto.
+```text
+.krita-tests/corrida_YYYY-MM-DD_HH-MM-SS/
+├── reporte.md
+├── archivos/
+└── capturas/
+```
 
-| Comando | Capa por defecto | Trazo por defecto | Rol |
-| :--- | :--- | :--- | :--- |
-| `idea` | Ninguna | No dibuja | — |
-| `boceto` | Raster | `paintPath` (un Ctrl+Z) | boceto |
-| `huesos` | Vector SVG en dibujo; raster en animación | Formas SVG, o `paintPath` en raster | boceto |
-| `volumenes` | Vector SVG en dibujo; raster en animación | Formas SVG, o `paintPath` en raster | boceto |
-| `lineart` | Raster (vector si el prompt pide curvas) | `paintLine` con presión | tinta |
-| `color` | Raster, debajo del lineart | Relleno | relleno |
-| `sombras` | Raster recortada, debajo del lineart | `paintLine` suave, o `paintPath` si el estilo es cel | sombra |
-| `detalles` | Raster | `paintLine` con presión | detalle |
-| `revisar` | Ninguna | Solo lectura | — |
+`reporte.md` tiene la tabla (comando, estado, duración, respaldo en `.krita-backups/`, cambios en `.design.md`) y una sección por comando con la captura de antes, la de después y el enlace al `.kra`. La batería crea un documento nuevo por caso. Guarda el tuyo antes: Krita cambia el documento activo y no cierra el que ya tenías.
 
-`etapa_ejecutar` es la herramienta de esos comandos. En los de escritura el ciclo es fijo: leer el master y el `.design.md`, copiar el `.kra` a `.krita-backups/`, capturar, pintar con el pincel del rol, volver a capturar y anotar `## Registro`. `idea` solo prepara el lienzo o los grupos si el prompt lo pide, y no pisa `## Decisiones`. `revisar` captura y devuelve el diseño para contrastarlo; no dibuja, no mueve capas, no toca el `.kra` y no crea un respaldo.
-
-`etapa_resolver` muestra la ficha ya resuelta, sin llamar a Krita. Las capas `referencia:` siguen bloqueadas, ocultas y fuera de estos comandos. Ningún comando genera imágenes.
-
-## Etapa 4
-
-Seis prompts nuevos. Con los nueve de la etapa 3 quedan los quince de la v1.
-
-| Comando | Qué hace | Defecto |
-| :--- | :--- | :--- |
-| `poses-clave` | Extremos y breakdowns en una capa raster animada, y papel cebolla. | `paintPath`. No rellena intermedios ni exporta. |
-| `transicion` | Dibuja los intermedios o prepara esqueletos, papel cebolla y espacio en la línea de tiempo. | `paintPath`. No toca las poses clave aprobadas. |
-| `timing` | Exposición, duración y espaciado (en 1s, en 2s, pausas, aceleración, frenado, fps). | Sin trazo nuevo. Los smears solo si se piden. |
-| `limpieza` | Tinta de cada fotograma en una capa raster animada nueva. | `paintLine` con presión y rol `tinta`. No borra el boceto ni las poses. |
-| `animar` | Encadena las etapas pedidas, o el flujo de animación. | Pausa en el servidor entre etapas. |
-| `exportar` | Secuencia, spritesheet y video, o PNG si el dibujo es estático. | Rechaza referencias y guías visibles o desbloqueadas. |
-
-En Krita la línea de tiempo solo admite fotogramas clave de dibujo en capas raster. Esos cuatro comandos trabajan sobre `paintlayer`. El fps, la duración y el ritmo salen del prompt o del `.design.md`. Si nadie los fijó, el servidor no inventa un valor.
-
-`/animar` no se queda en el texto del prompt. `animar_iniciar` corre la primera etapa y deja la sesión en `esperando_aprobacion`, con un `approval_token` de un solo uso, la captura y el resumen. Hasta que `animar_avanzar` reciba ese token, el servidor rechaza la etapa siguiente y las herramientas con las que esa etapa escribiría. Un token ausente, inválido o ya usado no avanza. `animar_estado` consulta la sesión y `animar_cancelar` la cierra. Sin lista de etapas, el flujo es `poses-clave`, `transicion`, `timing` y `limpieza`.
-
-`exportar_ejecutar` comprueba antes de renderizar que toda capa `referencia:` y toda guía marcada (`guia:` o etiqueta `guia`) esté oculta y bloqueada. Si alguna no lo está, no exporta. Esas capas, y las ocultas, no entran en el render y el servidor no las enciende. No sobrescribe el `.kra`.
-
-En animación, si el prompt no pide otros formatos: secuencia PNG, spritesheet armado con Pillow (grilla configurable y JSON con ancho, alto, columnas, filas, fps y conteo de fotogramas) y video MP4. WebM o GIF si se piden. El video usa el `ffmpeg.exe` de Krita 5.2+ (`KRITA_FFMPEG_PATH`, `Program Files\Krita (x64)\bin` o la copia de Steam) o `ffmpeg` del PATH. Si no aparece, el error dice dónde se buscó. En dibujo estático el defecto es PNG; JPG u otro formato solo si el prompt lo pide.
-
-## Estado
-
-Etapa 4 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los quince comandos de la v1 están en el servidor. Falta la batería automática de capturas y la documentación pública de la etapa 5.
+En `/animar`, el servidor sigue exigiendo un `approval_token` entre etapas. La batería presenta ese token y avanza, porque no hay un chat esperando. En Cursor la pausa la confirma quien dibuja.
 
 ## Licencia
 
-MIT, copyright (c) 2026 Jorge Eduardo González Martínez.
+MIT, copyright (c) 2026 Jorge Eduardo González Martínez. El texto está en [`LICENSE`](LICENSE).
 
-El puente, la espera a que el lienzo quede libre y el trazo con `paintPath` adaptan código de [KritaPilot](https://github.com/jowinjohnchemban/kritapilot) (MIT, copyright (c) 2026 KritaPilot contributors). El aviso está en [`LICENSE`](LICENSE) y en los archivos derivados.
+El puente local, la espera a que el lienzo quede libre, el conteo de pasos del historial y las operaciones de documento, capas, trazos, selección, filtros, SVG y animación adaptan código de [KritaPilot](https://github.com/jowinjohnchemban/kritapilot) (MIT, copyright (c) 2026 KritaPilot contributors). El aviso de copyright de ese proyecto se conserva en `LICENSE` y en los archivos derivados. Esta versión no incluye su capa de generación de imágenes.
+
+Para proponer cambios, lee [`CONTRIBUTING.md`](CONTRIBUTING.md).

@@ -4,6 +4,8 @@ Así los módulos sin Qt (protocolo, validación, historial) se pueden importar
 en las pruebas.
 """
 
+__version__ = "1.0.0"
+
 try:
     import krita  # noqa: F401
 except ImportError:
