@@ -68,15 +68,97 @@ def ejecutar_etapa(
     capas_captura=None,
     modo_fusion=None,
     heredar_alfa=None,
+    fotogramas=None,
+    inicio=None,
+    fin=None,
+    ritmo=None,
+    duracion=None,
+    modo=None,
+    alterar_claves=False,
+    claves=None,
+    smears=None,
+    borrar_claves=None,
+    pausas=None,
+    aceleracion=False,
+    frenado=False,
+    columnas=None,
+    filas=None,
+    formatos=None,
+    nombre_salida=None,
+    carpeta=None,
     cliente=None,
     workspace=None,
     momento=None,
+    _desde_animar=False,
 ) -> dict:
     """Corre un comando de la etapa 3. El cliente de Krita se puede inyectar en pruebas."""
     nombre = nombre_etapa(comando)
     etapa = obtener(nombre)
     cliente = cliente or _cliente_defecto()
     workspace = workspace or workspace_actual()
+    if not _desde_animar:
+        from krita_assistant_mcp.animar import exigir_puede_ejecutar
+
+        exigir_puede_ejecutar(comando=nombre)
+    if etapa.nombre == "animar":
+        raise ErrorEtapa("Usa animar_iniciar. etapa_ejecutar no recorre /animar: la pausa la impone el servidor.")
+    if etapa.nombre == "exportar":
+        from krita_assistant_mcp.exportar import exportar_documento
+
+        return exportar_documento(
+            ruta=ruta,
+            tipo=tipo,
+            formatos=formatos,
+            fps=fps,
+            columnas=columnas,
+            filas=filas,
+            nombre=nombre_salida,
+            carpeta=carpeta,
+            inicio=inicio,
+            fin=fin,
+            indicacion=indicacion,
+            cliente=cliente,
+            workspace=workspace,
+            momento=momento,
+            _desde_animar=_desde_animar,
+        )
+    if etapa.nombre in {"poses-clave", "transicion", "timing", "limpieza"}:
+        from krita_assistant_mcp.animacion import ejecutar_animacion
+
+        return ejecutar_animacion(
+            etapa,
+            ruta=ruta,
+            indicacion=indicacion,
+            tipo=tipo,
+            tipo_capa=tipo_capa,
+            trazo=trazo,
+            rol=rol,
+            preset=preset,
+            presion=presion,
+            nombre_capa=nombre_capa,
+            puntos=puntos,
+            color=color,
+            tamano=tamano,
+            opacidad=opacidad,
+            estilo=estilo,
+            fps=fps,
+            fotogramas=fotogramas,
+            inicio=inicio,
+            fin=fin,
+            ritmo=ritmo,
+            duracion=duracion,
+            modo=modo,
+            alterar_claves=alterar_claves,
+            claves=claves,
+            smears=smears,
+            borrar_claves=borrar_claves,
+            pausas=pausas,
+            aceleracion=aceleracion,
+            frenado=frenado,
+            cliente=cliente,
+            workspace=workspace,
+            momento=momento,
+        )
     if etapa.nombre == "revisar":
         return _revisar(
             etapa,

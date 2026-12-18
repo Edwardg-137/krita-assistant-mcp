@@ -4,6 +4,7 @@ import pytest
 
 from krita_assistant_plugin.referencias import (
     ErrorReferencia,
+    es_guia,
     es_referencia,
     nombre_referencia,
     preparar,
@@ -49,3 +50,15 @@ def test_la_referencia_anidada_tambien_se_valida():
         validar_exportacion(arbol)
     arbol[0]["hijos"][0]["locked"] = True
     validar_exportacion(arbol)
+
+
+def test_la_guia_marcada_se_exige_y_un_grupo_llamado_guias_no():
+    assert not es_guia({"nombre": "Guías", "visible": True, "locked": False})
+    assert es_guia({"nombre": "guia: huesos", "visible": False, "locked": True})
+    assert es_guia({"nombre": "Huesos", "etiqueta": "guía"})
+    validar_exportacion([{"nombre": "Guías", "visible": True, "locked": False, "hijos": []}])
+    with pytest.raises(ErrorReferencia) as visible:
+        validar_exportacion([{"nombre": "guia: huesos", "visible": True, "locked": True}])
+    assert "guia: huesos" in visible.value.capas
+    with pytest.raises(ErrorReferencia):
+        validar_exportacion([{"nombre": "guia: huesos", "visible": False, "locked": False}])

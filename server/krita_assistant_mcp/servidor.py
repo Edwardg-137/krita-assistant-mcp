@@ -17,12 +17,14 @@ mcp = MCPServer(
     version=__version__,
     log_level="WARNING",
     instructions=(
-        "Asistente de dibujo para Krita. Los prompts idea, boceto, huesos, volumenes, lineart, "
-        "color, sombras, detalles y revisar cubren el dibujo. etapa_ejecutar lee el diseño, "
-        "respalda el .kra en .krita-backups/, captura antes y después, pinta con el rol de pincel "
-        "resuelto y anota ## Registro. revisar solo lee y captura. La instrucción del prompt manda "
-        "sobre <trabajo>.design.md, luego sobre el master y al final sobre el valor por defecto. "
-        "Las capas referencia: se quedan bloqueadas y ocultas. No hay generación de imágenes."
+        "Asistente de dibujo y animación cuadro a cuadro para Krita. Los quince prompts son idea, "
+        "boceto, huesos, volumenes, lineart, color, sombras, detalles, poses-clave, transicion, "
+        "timing, limpieza, exportar, revisar y animar. etapa_ejecutar lee el diseño, respalda el .kra, "
+        "captura y pinta. animar_iniciar deja la sesión en esperando_aprobacion con un approval_token "
+        "de un solo uso; hasta animar_avanzar, el servidor rechaza la etapa siguiente. "
+        "exportar_ejecutar exige referencias y guías ocultas y bloqueadas, arma el spritesheet y el video, "
+        "y no sobrescribe el .kra. La instrucción del prompt manda sobre <trabajo>.design.md, luego el master "
+        "y al final el valor por defecto. No hay generación de imágenes."
     ),
 )
 

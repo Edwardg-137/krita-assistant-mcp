@@ -1,8 +1,8 @@
 # krita-assistant-mcp
 
-Servidor MCP libre (MIT) que conecta Cursor (Grok Build) con Krita 5.3+ para asistir el dibujo. La IA propone trazos y capas editables dentro de Krita. El artista revisa, corrige o deshace cada paso.
+Servidor MCP libre (MIT) que conecta Cursor (Grok Build) con Krita 5.3+ para asistir el dibujo y la animación cuadro a cuadro. La IA propone trazos y capas editables dentro de Krita. El artista revisa, corrige o deshace cada paso.
 
-Esta entrega es la **Etapa 3**: los nueve comandos de dibujo y revisión, sobre el puente, los 59 handlers, los respaldos y el `.design.md` de las etapas anteriores.
+Esta entrega es la **Etapa 4**: los 15 comandos de la v1. Suma la animación (`poses-clave`, `transicion`, `timing`, `limpieza`), la pausa de `/animar` en el servidor y `/exportar`.
 
 ## Qué es
 
@@ -126,9 +126,30 @@ La ficha de cada etapa (capa en dibujo y en animación, trazo, rol, si es solo l
 
 `etapa_resolver` muestra la ficha ya resuelta, sin llamar a Krita. Las capas `referencia:` siguen bloqueadas, ocultas y fuera de estos comandos. Ningún comando genera imágenes.
 
+## Etapa 4
+
+Seis prompts nuevos. Con los nueve de la etapa 3 quedan los quince de la v1.
+
+| Comando | Qué hace | Defecto |
+| :--- | :--- | :--- |
+| `poses-clave` | Extremos y breakdowns en una capa raster animada, y papel cebolla. | `paintPath`. No rellena intermedios ni exporta. |
+| `transicion` | Dibuja los intermedios o prepara esqueletos, papel cebolla y espacio en la línea de tiempo. | `paintPath`. No toca las poses clave aprobadas. |
+| `timing` | Exposición, duración y espaciado (en 1s, en 2s, pausas, aceleración, frenado, fps). | Sin trazo nuevo. Los smears solo si se piden. |
+| `limpieza` | Tinta de cada fotograma en una capa raster animada nueva. | `paintLine` con presión y rol `tinta`. No borra el boceto ni las poses. |
+| `animar` | Encadena las etapas pedidas, o el flujo de animación. | Pausa en el servidor entre etapas. |
+| `exportar` | Secuencia, spritesheet y video, o PNG si el dibujo es estático. | Rechaza referencias y guías visibles o desbloqueadas. |
+
+En Krita la línea de tiempo solo admite fotogramas clave de dibujo en capas raster. Esos cuatro comandos trabajan sobre `paintlayer`. El fps, la duración y el ritmo salen del prompt o del `.design.md`. Si nadie los fijó, el servidor no inventa un valor.
+
+`/animar` no se queda en el texto del prompt. `animar_iniciar` corre la primera etapa y deja la sesión en `esperando_aprobacion`, con un `approval_token` de un solo uso, la captura y el resumen. Hasta que `animar_avanzar` reciba ese token, el servidor rechaza la etapa siguiente y las herramientas con las que esa etapa escribiría. Un token ausente, inválido o ya usado no avanza. `animar_estado` consulta la sesión y `animar_cancelar` la cierra. Sin lista de etapas, el flujo es `poses-clave`, `transicion`, `timing` y `limpieza`.
+
+`exportar_ejecutar` comprueba antes de renderizar que toda capa `referencia:` y toda guía marcada (`guia:` o etiqueta `guia`) esté oculta y bloqueada. Si alguna no lo está, no exporta. Esas capas, y las ocultas, no entran en el render y el servidor no las enciende. No sobrescribe el `.kra`.
+
+En animación, si el prompt no pide otros formatos: secuencia PNG, spritesheet armado con Pillow (grilla configurable y JSON con ancho, alto, columnas, filas, fps y conteo de fotogramas) y video MP4. WebM o GIF si se piden. El video usa el `ffmpeg.exe` de Krita 5.2+ (`KRITA_FFMPEG_PATH`, `Program Files\Krita (x64)\bin` o la copia de Steam) o `ffmpeg` del PATH. Si no aparece, el error dice dónde se buscó. En dibujo estático el defecto es PNG; JPG u otro formato solo si el prompt lo pide.
+
 ## Estado
 
-Etapa 3 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Faltan los comandos de animación, `/animar` y `/exportar`, y la batería automática de capturas.
+Etapa 4 lista para probar en Windows 11 con Krita 5.3.4 y Cursor (Grok Build). Los quince comandos de la v1 están en el servidor. Falta la batería automática de capturas y la documentación pública de la etapa 5.
 
 ## Licencia
 

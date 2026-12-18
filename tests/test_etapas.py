@@ -8,6 +8,7 @@ import pytest
 from krita_assistant_mcp.ciclo import ejecutar_etapa
 from krita_assistant_mcp.diseno import crear_o_actualizar
 from krita_assistant_mcp.etapas import (
+    COMANDOS,
     ETAPAS,
     PROHIBIDOS,
     ErrorEtapa,
@@ -112,17 +113,9 @@ def test_los_nueve_prompts_se_registran_y_se_renderizan():
 
     nombres, textos = asyncio.run(leer())
     assert nombres == [etapa.nombre for etapa in ETAPAS]
-    assert set(textos) == {
-        "idea",
-        "boceto",
-        "huesos",
-        "volumenes",
-        "lineart",
-        "color",
-        "sombras",
-        "detalles",
-        "revisar",
-    }
+    assert len(COMANDOS) == 15
+    assert list(COMANDOS) == [etapa.nombre for etapa in ETAPAS]
+    assert set(textos) == set(COMANDOS)
     for nombre, texto in textos.items():
         assert "un gato sentado" in texto
         assert "referencia:" in texto

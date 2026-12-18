@@ -80,6 +80,9 @@ def _anotar_diseno(info, metodo, params, resultado, respaldo, workspace):
 
 def ejecutar(metodo, params=None, *, escritura=None, cliente=None, workspace=None, momento=None):
     """Lanza un comando. Si escribe un .kra del workspace, primero lo respalda."""
+    from krita_assistant_mcp.animar import exigir_puede_ejecutar
+
+    exigir_puede_ejecutar(metodo=metodo)
     params = {clave: valor for clave, valor in dict(params or {}).items() if valor is not None}
     if escritura is None:
         escritura = requiere_respaldo(metodo, params)

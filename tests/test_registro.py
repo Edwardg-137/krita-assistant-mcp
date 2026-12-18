@@ -5,6 +5,7 @@ import asyncio
 import py_compile
 from pathlib import Path
 
+from krita_assistant_mcp.etapas import COMANDOS
 from krita_assistant_mcp.servidor import mcp
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -48,19 +49,14 @@ def test_registra_el_corte_de_la_etapa_1_y_las_herramientas_nuevas():
         "krita_documento_crear",
         "etapa_resolver",
         "etapa_ejecutar",
+        "animar_iniciar",
+        "animar_avanzar",
+        "animar_estado",
+        "animar_cancelar",
+        "exportar_ejecutar",
     } <= nombres
-    assert len(nombres) == 70
-    assert [prompt.name for prompt in prompts] == [
-        "idea",
-        "boceto",
-        "huesos",
-        "volumenes",
-        "lineart",
-        "color",
-        "sombras",
-        "detalles",
-        "revisar",
-    ]
+    assert len(nombres) == 75
+    assert [prompt.name for prompt in prompts] == list(COMANDOS)
     texto = _texto_prompt(boceto)
     assert "krita_capturar_lienzo" in texto
     assert texto.count("krita_capturar_lienzo") >= 2

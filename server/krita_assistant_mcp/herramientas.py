@@ -3,9 +3,17 @@
 import inspect
 import json
 
+from krita_assistant_mcp.animar import (
+    ErrorAnimar,
+    animar_avanzar as _animar_avanzar,
+    animar_cancelar as _animar_cancelar,
+    animar_estado as _animar_estado,
+    animar_iniciar as _animar_iniciar,
+)
 from krita_assistant_mcp.ciclo import ejecutar_etapa
 from krita_assistant_mcp.diseno import ErrorDiseno, crear_o_actualizar, leer, registrar_accion
 from krita_assistant_mcp.etapas import ErrorEtapa, resolver as resolver_etapa
+from krita_assistant_mcp.exportar import ErrorExportar, exportar_documento
 from krita_assistant_mcp.flujo import cliente_por_defecto, ejecutar
 from krita_assistant_mcp.puente import ErrorKrita
 from krita_assistant_mcp.respaldos import ErrorRespaldo, respaldar_si_aplica
@@ -14,7 +22,18 @@ from krita_assistant_plugin.catalogo import TODOS, nombre_herramienta
 from krita_assistant_plugin.pinceles import PresetAmbiguo, PresetAusente
 from krita_assistant_plugin.referencias import ErrorReferencia
 
-_FALLOS = (ErrorKrita, ErrorRespaldo, ErrorReferencia, ErrorDiseno, ErrorEtapa, PresetAusente, PresetAmbiguo, ValueError)
+_FALLOS = (
+    ErrorKrita,
+    ErrorRespaldo,
+    ErrorReferencia,
+    ErrorDiseno,
+    ErrorEtapa,
+    ErrorAnimar,
+    ErrorExportar,
+    PresetAusente,
+    PresetAmbiguo,
+    ValueError,
+)
 
 
 def _texto(resultado) -> str:
@@ -337,11 +356,31 @@ def etapa_ejecutar(
     capas_captura: list | None = None,
     modo_fusion: str | None = None,
     heredar_alfa: bool | None = None,
+    fotogramas: list | None = None,
+    inicio: int | None = None,
+    fin: int | None = None,
+    ritmo: str | None = None,
+    duracion: str | None = None,
+    modo: str | None = None,
+    alterar_claves: bool = False,
+    claves: list | None = None,
+    smears: list | None = None,
+    borrar_claves: list | None = None,
+    pausas: list | None = None,
+    aceleracion: bool = False,
+    frenado: bool = False,
+    columnas: int | None = None,
+    filas: int | None = None,
+    formatos: list | None = None,
+    nombre_salida: str | None = None,
+    carpeta: str | None = None,
 ) -> str:
-    """Ejecuta /idea, /boceto, /huesos, /volumenes, /lineart, /color, /sombras, /detalles o /revisar.
+    """Ejecuta un comando de dibujo, animación o revisión.
 
     Los de escritura leen el diseño, respaldan el .kra, capturan, pintan con el rol
     resuelto, vuelven a capturar y anotan ## Registro. /revisar solo lee y captura.
+    /exportar valida referencias y guías. /animar no corre aquí: usa animar_iniciar.
+    Si hay una sesión /animar en esperando_aprobacion, la etapa siguiente se rechaza.
     """
     try:
         return _texto(
@@ -380,6 +419,313 @@ def etapa_ejecutar(
                 capas_captura=capas_captura,
                 modo_fusion=modo_fusion,
                 heredar_alfa=heredar_alfa,
+                fotogramas=fotogramas,
+                inicio=inicio,
+                fin=fin,
+                ritmo=ritmo,
+                duracion=duracion,
+                modo=modo,
+                alterar_claves=alterar_claves,
+                claves=claves,
+                smears=smears,
+                borrar_claves=borrar_claves,
+                pausas=pausas,
+                aceleracion=aceleracion,
+                frenado=frenado,
+                columnas=columnas,
+                filas=filas,
+                formatos=formatos,
+                nombre_salida=nombre_salida,
+                carpeta=carpeta,
+                workspace=workspace_actual(),
+            )
+        )
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def _pedido_animacion(
+    indicacion,
+    ruta,
+    tipo,
+    tipo_capa,
+    trazo,
+    rol,
+    preset,
+    presion,
+    nombre_capa,
+    color,
+    tamano,
+    opacidad,
+    fps,
+    fotogramas,
+    inicio,
+    fin,
+    ritmo,
+    duracion,
+    modo,
+    alterar_claves,
+    claves,
+    smears,
+    borrar_claves,
+    pausas,
+    aceleracion,
+    frenado,
+    formatos,
+    columnas,
+    filas,
+    nombre_salida,
+    carpeta,
+):
+    return {
+        "indicacion": indicacion,
+        "ruta": ruta,
+        "tipo": tipo,
+        "tipo_capa": tipo_capa,
+        "trazo": trazo,
+        "rol": rol,
+        "preset": preset,
+        "presion": presion,
+        "nombre_capa": nombre_capa,
+        "color": color,
+        "tamano": tamano,
+        "opacidad": opacidad,
+        "fps": fps,
+        "fotogramas": fotogramas,
+        "inicio": inicio,
+        "fin": fin,
+        "ritmo": ritmo,
+        "duracion": duracion,
+        "modo": modo,
+        "alterar_claves": alterar_claves,
+        "claves": claves,
+        "smears": smears,
+        "borrar_claves": borrar_claves,
+        "pausas": pausas,
+        "aceleracion": aceleracion,
+        "frenado": frenado,
+        "formatos": formatos,
+        "columnas": columnas,
+        "filas": filas,
+        "nombre_salida": nombre_salida,
+        "carpeta": carpeta,
+        "workspace": workspace_actual(),
+    }
+
+
+def animar_iniciar(
+    etapas: list | None = None,
+    completo: bool = False,
+    indicacion: str | None = None,
+    ruta: str | None = None,
+    tipo: str | None = None,
+    tipo_capa: str | None = None,
+    trazo: str | None = None,
+    rol: str | None = None,
+    preset: str | None = None,
+    presion: bool | None = None,
+    nombre_capa: str | None = None,
+    color: str | None = None,
+    tamano: float | None = None,
+    opacidad: float | None = None,
+    fps: str | None = None,
+    fotogramas: list | None = None,
+    inicio: int | None = None,
+    fin: int | None = None,
+    ritmo: str | None = None,
+    duracion: str | None = None,
+    modo: str | None = None,
+    alterar_claves: bool = False,
+    claves: list | None = None,
+    smears: list | None = None,
+    borrar_claves: list | None = None,
+    pausas: list | None = None,
+    aceleracion: bool = False,
+    frenado: bool = False,
+    formatos: list | None = None,
+    columnas: int | None = None,
+    filas: int | None = None,
+    nombre_salida: str | None = None,
+    carpeta: str | None = None,
+) -> str:
+    """Abre /animar, corre la primera etapa y deja la sesión en esperando_aprobacion.
+
+    Devuelve el approval_token de un solo uso, la captura y el resumen. Sin etapas,
+    el flujo es poses-clave, transicion, timing y limpieza. Con completo, incluye el dibujo y exportar.
+    """
+    try:
+        return _texto(
+            _animar_iniciar(
+                etapas,
+                completo,
+                **_pedido_animacion(
+                    indicacion,
+                    ruta,
+                    tipo,
+                    tipo_capa,
+                    trazo,
+                    rol,
+                    preset,
+                    presion,
+                    nombre_capa,
+                    color,
+                    tamano,
+                    opacidad,
+                    fps,
+                    fotogramas,
+                    inicio,
+                    fin,
+                    ritmo,
+                    duracion,
+                    modo,
+                    alterar_claves,
+                    claves,
+                    smears,
+                    borrar_claves,
+                    pausas,
+                    aceleracion,
+                    frenado,
+                    formatos,
+                    columnas,
+                    filas,
+                    nombre_salida,
+                    carpeta,
+                ),
+            )
+        )
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def animar_avanzar(
+    approval_token: str | None = None,
+    indicacion: str | None = None,
+    ruta: str | None = None,
+    tipo: str | None = None,
+    tipo_capa: str | None = None,
+    trazo: str | None = None,
+    rol: str | None = None,
+    preset: str | None = None,
+    presion: bool | None = None,
+    nombre_capa: str | None = None,
+    color: str | None = None,
+    tamano: float | None = None,
+    opacidad: float | None = None,
+    fps: str | None = None,
+    fotogramas: list | None = None,
+    inicio: int | None = None,
+    fin: int | None = None,
+    ritmo: str | None = None,
+    duracion: str | None = None,
+    modo: str | None = None,
+    alterar_claves: bool = False,
+    claves: list | None = None,
+    smears: list | None = None,
+    borrar_claves: list | None = None,
+    pausas: list | None = None,
+    aceleracion: bool = False,
+    frenado: bool = False,
+    formatos: list | None = None,
+    columnas: int | None = None,
+    filas: int | None = None,
+    nombre_salida: str | None = None,
+    carpeta: str | None = None,
+) -> str:
+    """Aprueba la etapa en curso con el approval_token vigente y corre la siguiente, o cierra la sesión.
+
+    Un token ausente, inválido o ya usado se rechaza y la sesión no avanza.
+    """
+    try:
+        return _texto(
+            _animar_avanzar(
+                approval_token,
+                **_pedido_animacion(
+                    indicacion,
+                    ruta,
+                    tipo,
+                    tipo_capa,
+                    trazo,
+                    rol,
+                    preset,
+                    presion,
+                    nombre_capa,
+                    color,
+                    tamano,
+                    opacidad,
+                    fps,
+                    fotogramas,
+                    inicio,
+                    fin,
+                    ritmo,
+                    duracion,
+                    modo,
+                    alterar_claves,
+                    claves,
+                    smears,
+                    borrar_claves,
+                    pausas,
+                    aceleracion,
+                    frenado,
+                    formatos,
+                    columnas,
+                    filas,
+                    nombre_salida,
+                    carpeta,
+                ),
+            )
+        )
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def animar_estado() -> str:
+    """Devuelve el estado de la sesión /animar, el token vigente y la etapa siguiente."""
+    try:
+        return _texto(_animar_estado())
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def animar_cancelar() -> str:
+    """Cierra la sesión /animar e invalida el approval_token."""
+    try:
+        return _texto(_animar_cancelar())
+    except _FALLOS as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def exportar_ejecutar(
+    ruta: str | None = None,
+    tipo: str | None = None,
+    formatos: list | None = None,
+    fps: str | None = None,
+    columnas: int | None = None,
+    filas: int | None = None,
+    nombre: str | None = None,
+    carpeta: str | None = None,
+    inicio: int | None = None,
+    fin: int | None = None,
+    indicacion: str | None = None,
+) -> str:
+    """Exporta el documento sin tocar el .kra.
+
+    Rechaza el trabajo si hay una capa referencia: o una guía marcada visible o desbloqueada.
+    En animación, por defecto: secuencia PNG, spritesheet y MP4. En dibujo estático: PNG.
+    """
+    try:
+        return _texto(
+            exportar_documento(
+                ruta=ruta,
+                tipo=tipo,
+                formatos=formatos,
+                fps=fps,
+                columnas=columnas,
+                filas=filas,
+                nombre=nombre,
+                carpeta=carpeta,
+                inicio=inicio,
+                fin=fin,
+                indicacion=indicacion,
                 workspace=workspace_actual(),
             )
         )
@@ -402,3 +748,8 @@ def registrar_herramientas(mcp) -> None:
     mcp.add_tool(krita_capa_referencia, structured_output=False)
     mcp.add_tool(etapa_resolver, structured_output=False)
     mcp.add_tool(etapa_ejecutar, structured_output=False)
+    mcp.add_tool(animar_iniciar, structured_output=False)
+    mcp.add_tool(animar_avanzar, structured_output=False)
+    mcp.add_tool(animar_estado, structured_output=False)
+    mcp.add_tool(animar_cancelar, structured_output=False)
+    mcp.add_tool(exportar_ejecutar, structured_output=False)

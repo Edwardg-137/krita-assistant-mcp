@@ -1,8 +1,8 @@
-"""Especificación de las etapas de dibujo y revisión.
+"""Especificación de las 15 etapas de la v1.
 
-La usa el ciclo de cada comando y, más adelante, `/animar` y la batería de
-pruebas. La capa, el trazo, el rol y la presión no quedan fijos: manda el
-prompt, luego `<trabajo>.design.md`, luego el master y al final este archivo.
+La usan el ciclo de cada comando, `/animar` y `/exportar`. La capa, el trazo,
+el rol, la presión, el fps y el ritmo no quedan fijos: manda el prompt, luego
+`<trabajo>.design.md`, luego el master y al final este archivo.
 """
 
 from dataclasses import dataclass
@@ -54,6 +54,7 @@ class Etapa:
     metodos: tuple[str, ...]
     indicacion: str
     pista: str
+    trazo_opcional: bool = False
 
     def como_dict(self) -> dict:
         return {
@@ -279,6 +280,170 @@ ETAPAS = (
         pista="Pasa `puntos` con presión en la capa Detalles. No muevas las capas de la pose.",
     ),
     _etapa(
+        nombre="poses-clave",
+        titulo="Poses clave",
+        descripcion="Dibuja extremos y breakdowns en una capa raster animada y activa el papel cebolla.",
+        hace="Dibuja los fotogramas clave (extremos y breakdowns) en la línea de tiempo y activa el papel cebolla.",
+        rol="boceto",
+        capa_dibujo="paintlayer",
+        capa_animacion="paintlayer",
+        trazo_dibujo="paintPath",
+        trazo_animacion="paintPath",
+        solo_lectura=False,
+        documento="si",
+        nunca=(
+            "Rellenar intermedios.",
+            "Limpiar la tinta final.",
+            "Exportar.",
+        ),
+        nombre_capa="Poses clave",
+        metodos=(
+            "capa.crear_raster",
+            "trazo.pintar",
+            "trazo.linea",
+            "animacion.fps",
+            "animacion.rango",
+            "animacion.fotograma",
+            "animacion.clave",
+            "animacion.cebolla",
+            "animacion.cebolla_configurar",
+        ),
+        indicacion="acción, extremos, breakdowns y, si hace falta, fps o duración",
+        pista=(
+            "Pasa `fotogramas` con el número de fotograma y los puntos de cada extremo o breakdown. "
+            "El trazo por defecto es paintPath. No rellenes los huecos entre claves, no limpies tinta y no exportes. "
+            "El fps y la duración salen del prompt o del .design.md: si no vienen, no inventes un valor."
+        ),
+    ),
+    _etapa(
+        nombre="transicion",
+        titulo="Transición",
+        descripcion="Dibuja los intermedios o prepara esqueletos, papel cebolla y espacio en la línea de tiempo.",
+        hace="Dibuja los intermedios trazo a trazo o deja el terreno listo para que los dibuje el usuario.",
+        rol="boceto",
+        capa_dibujo="paintlayer",
+        capa_animacion="paintlayer",
+        trazo_dibujo="paintPath",
+        trazo_animacion="paintPath",
+        solo_lectura=False,
+        documento="si",
+        nunca=(
+            "Alterar las poses clave aprobadas sin pedirlo.",
+        ),
+        nombre_capa="Transicion",
+        metodos=(
+            "capa.crear_raster",
+            "trazo.pintar",
+            "trazo.linea",
+            "animacion.fps",
+            "animacion.rango",
+            "animacion.fotograma",
+            "animacion.clave",
+            "animacion.cebolla",
+            "animacion.cebolla_configurar",
+        ),
+        indicacion="fotogramas de origen y destino, y si hay que dibujar los intermedios o solo prepararlos",
+        pista=(
+            "Con modo preparar (o si la indicación pide preparar el terreno) inserta claves vacías o esqueletos, "
+            "activa el papel cebolla y abre espacio en la línea de tiempo, sin tinta final. "
+            "Con modo dibujar, pinta los intermedios con paintPath, o con paintLine si el prompt pide presión. "
+            "Pasa `claves` con los fotogramas ya aprobados. Sin `alterar_claves`, esos fotogramas no se tocan."
+        ),
+    ),
+    _etapa(
+        nombre="timing",
+        titulo="Timing",
+        descripcion="Ajusta exposición, duración y espaciado. Solo pinta si el prompt pide smears.",
+        hace="Ajusta la exposición, la duración y el espaciado de los fotogramas, y los smears si se piden.",
+        rol=None,
+        capa_dibujo="paintlayer",
+        capa_animacion="paintlayer",
+        trazo_dibujo="ninguno",
+        trazo_animacion="ninguno",
+        solo_lectura=False,
+        documento="si",
+        nunca=(
+            "Redibujar poses.",
+            "Borrar fotogramas clave sin respaldo.",
+        ),
+        nombre_capa="Poses clave",
+        metodos=(
+            "capa.crear_raster",
+            "trazo.pintar",
+            "trazo.linea",
+            "animacion.fps",
+            "animacion.rango",
+            "animacion.fotograma",
+            "animacion.clave",
+        ),
+        indicacion="ritmo en 1s o en 2s, pausas, aceleración, frenado o fps",
+        pista=(
+            "Pasa `ritmo` (1s, 2s), `pausas`, `aceleracion`, `frenado` o `fps`. "
+            "No impongas 24 fps ni otro valor si el prompt o el .design.md no lo dicen. "
+            "Los smears van en `smears` y solo entonces hay trazo nuevo. "
+            "`borrar_claves` exige que el respaldo del .kra ya exista."
+        ),
+        trazo_opcional=True,
+    ),
+    _etapa(
+        nombre="limpieza",
+        titulo="Limpieza",
+        descripcion="Pasa cada fotograma a una capa raster animada nueva, con tinta y presión.",
+        hace="Une y limpia los trazos de cada fotograma en una capa de tinta nueva.",
+        rol="tinta",
+        capa_dibujo="paintlayer",
+        capa_animacion="paintlayer",
+        trazo_dibujo="paintLine",
+        trazo_animacion="paintLine",
+        solo_lectura=False,
+        documento="si",
+        nunca=(
+            "Borrar las capas de boceto o de poses clave.",
+        ),
+        nombre_capa="Limpieza",
+        metodos=(
+            "capa.crear_raster",
+            "trazo.pintar",
+            "trazo.linea",
+            "animacion.fps",
+            "animacion.rango",
+            "animacion.fotograma",
+            "animacion.clave",
+        ),
+        indicacion="rango de fotogramas y estilo de la línea final",
+        pista=(
+            "Pasa `fotogramas` con los puntos ya limpios. La capa es raster, nueva, con rol tinta y paintLine. "
+            "No borres Boceto, Poses clave ni Transicion."
+        ),
+    ),
+    _etapa(
+        nombre="exportar",
+        titulo="Exportar",
+        descripcion="Comprueba referencias y guías, y exporta PNG, spritesheet o video sin tocar el .kra.",
+        hace="Verifica las capas de referencia y guía, y exporta el dibujo o la animación según el prompt.",
+        rol=None,
+        capa_dibujo="ninguna",
+        capa_animacion="ninguna",
+        trazo_dibujo="ninguno",
+        trazo_animacion="ninguno",
+        solo_lectura=True,
+        documento="nunca",
+        nunca=(
+            "Exportar capas de referencia o guías.",
+            "Sobrescribir el .kra.",
+            "Mostrar capas ocultas.",
+        ),
+        nombre_capa=None,
+        metodos=(),
+        indicacion="formatos, rango de fotogramas y nombre de salida",
+        pista=(
+            "Llama a exportar_ejecutar. Si una capa referencia: o una guía marcada (prefijo guia: o etiqueta guia) "
+            "está visible o desbloqueada, el servidor rechaza el trabajo. "
+            "En animación, si no pides otro formato: secuencia PNG, spritesheet y MP4. "
+            "En dibujo estático: PNG. JPG, WebM o GIF solo si el prompt los nombra."
+        ),
+    ),
+    _etapa(
         nombre="revisar",
         titulo="Revisar",
         descripcion="Solo lectura: captura el lienzo y contrasta lo que se ve con el .design.md.",
@@ -305,9 +470,56 @@ ETAPAS = (
             "Con la respuesta, enumera hallazgos: qué se ve y qué dice el diseño."
         ),
     ),
+    _etapa(
+        nombre="animar",
+        titulo="Animar",
+        descripcion="Encadena etapas y se detiene al final de cada una hasta la aprobación en el chat.",
+        hace="Abre una sesión ordenada y exige un approval_token de un solo uso entre etapas.",
+        rol=None,
+        capa_dibujo="ninguna",
+        capa_animacion="ninguna",
+        trazo_dibujo="ninguno",
+        trazo_animacion="ninguno",
+        solo_lectura=False,
+        documento="si",
+        nunca=(
+            "Saltarse la pausa entre etapas.",
+            "Avanzar sin la aprobación explícita del usuario.",
+        ),
+        nombre_capa=None,
+        metodos=(),
+        indicacion="lista de etapas, o el flujo completo, y la descripción de la animación",
+        pista=(
+            "Llama a animar_iniciar. El servidor, no solo este texto, deja la sesión en esperando_aprobacion "
+            "al terminar cada etapa y devuelve un approval_token de un solo uso, la captura y el resumen. "
+            "Espera a que el usuario apruebe en el chat y solo entonces llama a animar_avanzar con ese token. "
+            "Un token ausente, inválido o reutilizado se rechaza. animar_estado consulta y animar_cancelar cierra."
+        ),
+    ),
 )
 
 ETAPAS_POR_NOMBRE = {etapa.nombre: etapa for etapa in ETAPAS}
+COMANDOS = tuple(etapa.nombre for etapa in ETAPAS)
+
+# La línea de tiempo de Krita solo guarda claves de dibujo en paintlayer.
+RASTER_OBLIGATORIO = frozenset({"poses-clave", "transicion", "timing", "limpieza"})
+
+FLUJO_ANIMACION = ("poses-clave", "transicion", "timing", "limpieza")
+FLUJO_COMPLETO = (
+    "idea",
+    "boceto",
+    "huesos",
+    "volumenes",
+    "lineart",
+    "color",
+    "sombras",
+    "detalles",
+    "poses-clave",
+    "transicion",
+    "timing",
+    "limpieza",
+    "exportar",
+)
 
 # Capas de etapas anteriores que este comando no puede pintar.
 ANTERIORES = {
@@ -319,14 +531,20 @@ ANTERIORES = {
     "color": ("Boceto", "Huesos", "Volumenes", "Lineart"),
     "sombras": ("Boceto", "Huesos", "Volumenes", "Lineart", "Color"),
     "detalles": ("Boceto", "Huesos", "Volumenes", "Lineart", "Color", "Sombras"),
+    "poses-clave": (),
+    "transicion": ("Poses clave",),
+    "timing": (),
+    "limpieza": ("Boceto", "Poses clave", "Transicion", "Huesos", "Volumenes"),
+    "exportar": (),
     "revisar": (),
+    "animar": (),
 }
 
 TRAZOS_RASTER = frozenset({"paintPath", "paintLine", "relleno"})
 
 
 def especificacion(comando: str | None = None):
-    """La ficha de una etapa, o la de las nueve si no se nombra ninguna."""
+    """La ficha de una etapa, o la de las quince si no se nombra ninguna."""
     if comando is None:
         return [etapa.como_dict() for etapa in ETAPAS]
     return obtener(comando).como_dict()
@@ -498,7 +716,7 @@ def resolver(
     presion_prompt = normalizar_presion(presion)
     rol_pedido = str(rol).strip().lower() if rol and str(rol).strip() else None
     preset_pedido = str(preset).strip() if preset and str(preset).strip() else None
-    if etapa.nombre in {"idea", "revisar"} and any(
+    if etapa.nombre in {"idea", "revisar", "exportar", "animar"} and any(
         valor is not None for valor in (capa_prompt, trazo_prompt, presion_prompt, rol_pedido, preset_pedido)
     ):
         raise ErrorEtapa("/%s no acepta capa, trazo, presión ni pincel." % etapa.nombre)
@@ -538,22 +756,28 @@ def resolver(
     )
     if capa_res is None:
         capa_res, origen_capa = _capa_para(etapa, modo), "defecto"
-    if trazo_res is None and presion_res is not None and capa_res == "paintlayer":
-        trazo_res = "paintLine" if presion_res else "paintPath"
-        origen_trazo = origen_presion
-    if trazo_res is None:
-        if origen_capa == "defecto":
-            trazo_res, origen_trazo = _trazo_para(etapa, modo), "defecto"
-        elif capa_res == "vector":
-            trazo_res, origen_trazo = "svg", origen_capa
-        elif capa_res == "paintlayer":
-            trazo_res, origen_trazo = _trazo_raster(etapa), origen_capa
-        else:
-            trazo_res, origen_trazo = "ninguno", "defecto"
-
-    if not _compatibles(capa_res, trazo_res):
-        capa_res, origen_capa, trazo_res, origen_trazo = _desempatar(
-            etapa, capa_res, origen_capa, trazo_res, origen_trazo
+    if etapa.trazo_opcional and trazo_res is None and presion_res is None:
+        trazo_res, origen_trazo = "ninguno", "defecto"
+    else:
+        if trazo_res is None and presion_res is not None and capa_res == "paintlayer":
+            trazo_res = "paintLine" if presion_res else "paintPath"
+            origen_trazo = origen_presion
+        if trazo_res is None:
+            if origen_capa == "defecto":
+                trazo_res, origen_trazo = _trazo_para(etapa, modo), "defecto"
+            elif capa_res == "vector":
+                trazo_res, origen_trazo = "svg", origen_capa
+            elif capa_res == "paintlayer":
+                trazo_res, origen_trazo = _trazo_raster(etapa), origen_capa
+            else:
+                trazo_res, origen_trazo = "ninguno", "defecto"
+        if not _compatibles(capa_res, trazo_res):
+            capa_res, origen_capa, trazo_res, origen_trazo = _desempatar(
+                etapa, capa_res, origen_capa, trazo_res, origen_trazo
+            )
+    if etapa.nombre in RASTER_OBLIGATORIO and capa_res != "paintlayer":
+        raise ErrorEtapa(
+            "En Krita la línea de tiempo solo admite fotogramas clave en capas raster (paintlayer)."
         )
 
     estilo_res, origen_estilo = precedencia(estilo, _estilo_base(trabajo, maestro), None, "")
@@ -671,7 +895,7 @@ def render_prompt(etapa: Etapa, indicacion: str) -> str:
             "",
         ]
     )
-    if etapa.solo_lectura:
+    if etapa.nombre == "revisar":
         lineas.extend(
             [
                 "Llama a etapa_ejecutar con comando «revisar». Es estrictamente solo lectura.",
@@ -679,6 +903,73 @@ def render_prompt(etapa: Etapa, indicacion: str) -> str:
                 "Toma krita_capturar_lienzo del documento y, si hace falta, de las capas pedidas.",
                 "No llames a krita_pintar_trazo, no muevas capas, no modifiques el .kra y no pidas un respaldo.",
                 "Responde hallazgos concretos: qué se ve en la captura frente a qué dice el .design.md.",
+            ]
+        )
+    elif etapa.nombre == "exportar":
+        lineas.extend(
+            [
+                "Llama a exportar_ejecutar. No dibujes y no cambies la visibilidad de ninguna capa.",
+                "Antes de renderizar, el servidor comprueba que toda capa «referencia:» y toda guía marcada "
+                "(prefijo «guia:» o etiqueta guia) esté oculta y bloqueada. Si alguna no lo está, rechaza la exportación.",
+                "Esas capas no entran en el render. Las capas ocultas siguen ocultas.",
+                "No sobrescribas el .kra original.",
+                "En animación, si este prompt no pide otros formatos: secuencia de PNG, spritesheet con Pillow "
+                "(grilla configurable y JSON con ancho, alto, columnas, filas, fps y conteo de fotogramas) y video.",
+                "El video es MP4 salvo que se pida WebM o GIF. El servidor busca ffmpeg.exe en Krita 5.2+ "
+                "(KRITA_FFMPEG_PATH y las rutas de instalación) o ffmpeg en el PATH.",
+                "En dibujo estático el defecto es PNG a resolución completa. JPG u otro formato solo si este prompt lo pide.",
+            ]
+        )
+    elif etapa.nombre == "animar":
+        lineas.extend(
+            [
+                "Llama a animar_iniciar con las etapas pedidas. Sin lista, el flujo es poses-clave, transicion, timing y limpieza. "
+                "Con completo, recorre el dibujo y la animación hasta exportar.",
+                "La pausa no depende de que te acuerdes: al terminar cada etapa el servidor deja la sesión en esperando_aprobacion.",
+                "Devuelve un approval_token de un solo uso, la captura y el resumen para que el usuario apruebe en el chat.",
+                "No llames a etapa_ejecutar de la etapa siguiente mientras la sesión espera. El servidor la rechaza.",
+                "Cuando el usuario apruebe, llama a animar_avanzar con ese approval_token. Un token ausente, inválido o ya usado se rechaza.",
+                "animar_estado muestra la sesión. animar_cancelar la cierra. No avances por tu cuenta.",
+            ]
+        )
+    elif etapa.nombre == "poses-clave":
+        lineas.extend(
+            [
+                "Llama a etapa_ejecutar con comando «poses-clave». No pintes por tu cuenta.",
+                "Trabaja en una capa raster animada (paintlayer). Krita no admite claves de dibujo en otro tipo de capa.",
+                "Dibuja solo los extremos y los breakdowns de `fotogramas`, con paintPath salvo que el prompt pida otro trazo.",
+                "Activa el papel cebolla.",
+                "Respeta el fps, la duración y el ritmo del prompt o del .design.md. Si no están, no pongas un defecto fijo.",
+                "No rellenes intermedios, no hagas la tinta final y no exportes.",
+                "El ciclo respalda el .kra, captura antes y después, y anota ## Registro.",
+            ]
+        )
+    elif etapa.nombre == "transicion":
+        lineas.extend(
+            [
+                "Llama a etapa_ejecutar con comando «transicion». No pintes por tu cuenta.",
+                "Si el prompt pide preparar el terreno, usa modo preparar: esqueletos intermedios, papel cebolla y espacio en la línea de tiempo.",
+                "Si pide dibujar los intermedios, usa modo dibujar y píntalos trazo a trazo (paintPath, o paintLine si pide presión).",
+                "Pasa en `claves` los fotogramas de poses ya aprobadas. Sin alterar_claves, el servidor no los modifica.",
+                "La capa es raster y animada. No es la capa Poses clave.",
+            ]
+        )
+    elif etapa.nombre == "timing":
+        lineas.extend(
+            [
+                "Llama a etapa_ejecutar con comando «timing». No pintes por tu cuenta.",
+                "Ajusta exposición, duración y espaciado: en 1s, en 2s, pausas, aceleración, frenado y fps.",
+                "El fps y el ritmo del prompt o del .design.md mandan. No fuerces 24 fps ni otro valor que nadie pidió.",
+                "Pasa `smears` solo si el usuario pidió smears. Sin eso no hay trazo nuevo.",
+                "No redibujes las poses. No borres fotogramas clave si no quedó respaldo del .kra: el servidor lo rechaza.",
+            ]
+        )
+    elif etapa.nombre == "limpieza":
+        lineas.extend(
+            [
+                "Llama a etapa_ejecutar con comando «limpieza». No pintes por tu cuenta.",
+                "Crea una capa raster animada nueva, con rol tinta, y limpia cada fotograma con paintLine y presión.",
+                "No borres las capas de boceto ni las de poses clave. El servidor rechaza pintar encima de ellas o borrarlas.",
             ]
         )
     elif etapa.nombre == "idea":
@@ -741,6 +1032,6 @@ def _construir_prompt(etapa: Etapa):
 
 
 def registrar_prompts(mcp) -> None:
-    """Registra los nueve prompts. El nombre es el del comando, sin barra."""
+    """Registra los quince prompts. El nombre es el del comando, sin barra."""
     for etapa in ETAPAS:
         mcp.prompt(name=etapa.nombre, title=etapa.titulo, description=etapa.descripcion)(_construir_prompt(etapa))
