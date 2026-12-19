@@ -18,14 +18,16 @@ from krita import Krita, ManagedColor, Selection
 
 try:
     from PyQt6.QtCore import QByteArray, QPoint, QPointF, QRectF
-    from PyQt6.QtGui import QColor, QImage, QPainter, QPen
+    from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 except ImportError:
     from PyQt5.QtCore import QByteArray, QPoint, QPointF, QRectF
-    from PyQt5.QtGui import QColor, QImage, QPainter, QPen
+    from PyQt5.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 
 from .catalogo import TODOS
+from .documento_info import datos_tiempo
 from .errores import ErrorPuente
 from .history import registrar
+from .pinceles import buscar_preset, PresetAmbiguo, PresetAusente
 from .ops import (
     _ARGB,
     _apagar_vista_instantanea,
@@ -164,12 +166,12 @@ def _caminar(nodo):
         yield from _caminar(hijo)
 
 
-def _con_historial(doc, comando, accion):
+def _con_historial(doc, comando, accion, pasos_emitidos=None):
     antes = estado_historial()
     try:
         resultado = accion()
     finally:
-        info = registrar(_id_doc(doc), antes, estado_historial(), comando)
+        info = registrar(_id_doc(doc), antes, estado_historial(), comando, pasos_emitidos=pasos_emitidos)
     if isinstance(resultado, dict):
         resultado = dict(resultado)
         resultado.setdefault("pasos_nativos", info["pasos_nativos"])
@@ -302,9 +304,10 @@ def _capa_pintable(doc, ref, crear=False, nombre="Capa"):
 def _poner_pincel(vista, params):
     if params.get("preset"):
         presets = Krita.instance().resources("preset")
-        nombre = str(params["preset"])
-        if nombre not in presets:
-            raise ErrorPuente("No existe el pincel %r. Usa el nombre exacto." % nombre)
+        try:
+            nombre = buscar_preset(params["preset"], list(presets.keys()))
+        except (PresetAusente, PresetAmbiguo) as exc:
+            raise ErrorPuente(str(exc)) from exc
         vista.setCurrentBrushPreset(presets[nombre])
     if params.get("tamano") is not None:
         vista.setBrushSize(float(params["tamano"]))
@@ -510,7 +513,8 @@ def _segmentos(params, comando, nombre):
                 preview.setChecked(True)
         return {"capa": nodo.name(), "trazos": len(puntos) - 1, "motor": "paintLine"}
 
-    return _con_historial(doc, comando, accion)
+    # Un paintLine por tramo. No deshacer más de los que esta llamada creó.
+    return _con_historial(doc, comando, accion, pasos_emitidos=len(puntos) - 1)
 
 
 def _ruta_kra(ruta):
@@ -600,6 +604,7 @@ def documento_propiedades(_params):
             "capas": _arbol(doc),
         }
     )
+    info.update(datos_tiempo(doc))
     return info
 
 
@@ -1050,6 +1055,123 @@ def forma_rellenar(params):
         return {"relleno": [x, y, w, h], "capa": nodo.name()}
 
     return _con_historial(doc, "forma.rellenar", accion)
+
+
+def _aplicar_fusion(nodo, params):
+    modo = params.get("modo_fusion") or params.get("modo")
+    if modo:
+        nodo.setBlendingMode(str(modo))
+    if "heredar_alfa" in params and params.get("heredar_alfa") is not None and hasattr(nodo, "setInheritAlpha"):
+        nodo.setInheritAlpha(bool(params["heredar_alfa"]))
+
+
+def _pintar_poligono(doc, nodo, puntos, params):
+    imagen = _leer_imagen(nodo, 0, 0, doc.width(), doc.height())
+    pintor = QPainter(imagen)
+    try:
+        pintor.setRenderHint(_enum(QPainter, "RenderHint", "Antialiasing"), True)
+        trazo = QPainterPath()
+        trazo.moveTo(QPointF(puntos[0][0], puntos[0][1]))
+        for x, y, _presion in puntos[1:]:
+            trazo.lineTo(QPointF(x, y))
+        trazo.closeSubpath()
+        color = _qcolor(params.get("color") or "#000000")
+        if params.get("opacidad") is not None:
+            color.setAlphaF(max(0.0, min(1.0, float(params["opacidad"]))))
+        pintor.setBrush(color)
+        grosor = params.get("grosor") if params.get("grosor") is not None else params.get("tamano")
+        if grosor:
+            pintor.setPen(QPen(_qcolor(params.get("color_contorno") or params.get("color") or "#000000"), float(grosor)))
+        else:
+            pintor.setPen(_enum(_qt(), "PenStyle", "NoPen"))
+        pintor.drawPath(trazo)
+    finally:
+        pintor.end()
+    _escribir_imagen(nodo, imagen, 0, 0)
+
+
+def forma_poligono(params):
+    """Silueta cerrada rellena. Un solo paso de historial, sin fugas de selección."""
+    doc = _documento()
+    puntos = _puntos(params.get("puntos"), minimo=3)
+
+    def accion():
+        nodo = _capa_pintable(doc, params.get("capa"), crear=True, nombre=str(params.get("nombre") or "Forma"))
+        _aplicar_fusion(nodo, params)
+        _pintar_poligono(doc, nodo, puntos, params)
+        _refrescar(doc)
+        return {"capa": nodo.name(), "puntos": len(puntos), "motor": "poligono"}
+
+    return _con_historial(doc, "forma.poligono", accion, pasos_emitidos=1)
+
+
+def _pintar_un_trazo(doc, item):
+    tipo = str(item.get("tipo") or item.get("trazo") or "linea").strip().lower()
+    nodo = _capa_pintable(
+        doc,
+        item.get("capa") or item.get("nombre_capa"),
+        crear=True,
+        nombre=str(item.get("nombre") or item.get("capa") or "Trazo"),
+    )
+    _aplicar_fusion(nodo, item)
+    if tipo in {"poligono", "relleno_forma", "fill", "silueta"}:
+        puntos = _puntos(item.get("puntos"), minimo=3)
+        _pintar_poligono(doc, nodo, puntos, item)
+        return 1
+    puntos = _puntos(item.get("puntos"), minimo=2)
+    vista = _vista(doc)
+    guardado = _guardar_pincel(vista)
+    preview = _apagar_vista_instantanea()
+    try:
+        _poner_pincel(vista, item)
+        esperar_lienzo_libre(doc)
+        for inicio, fin in zip(puntos, puntos[1:]):
+            nodo.paintLine(
+                QPoint(round(inicio[0]), round(inicio[1])),
+                QPoint(round(fin[0]), round(fin[1])),
+                inicio[2],
+                fin[2],
+                "ForegroundColor",
+            )
+        esperar_lienzo_libre(doc)
+    finally:
+        _restaurar_pincel(vista, guardado)
+        if preview is not None:
+            preview.setChecked(True)
+    return len(puntos) - 1
+
+
+def trazo_lote(params):
+    """Varios trazos o siluetas en una sola llamada y un solo respaldo."""
+    doc = _documento()
+    trazos = params.get("trazos")
+    if isinstance(trazos, str):
+        try:
+            trazos = json.loads(trazos)
+        except ValueError as exc:
+            raise ErrorPuente("«trazos» no es JSON.") from exc
+    if not isinstance(trazos, list) or not trazos:
+        raise ErrorPuente("«trazos» tiene que ser una lista.")
+    pasos = 0
+    for item in trazos:
+        if not isinstance(item, dict):
+            raise ErrorPuente("Cada trazo del lote tiene que ser un objeto.")
+        tipo = str(item.get("tipo") or item.get("trazo") or "linea").strip().lower()
+        cantidad = len(item.get("puntos") or [])
+        pasos += 1 if tipo in {"poligono", "relleno_forma", "fill", "silueta"} else max(0, cantidad - 1)
+
+    def accion():
+        pasos = 0
+        capas = []
+        for item in trazos:
+            if not isinstance(item, dict):
+                raise ErrorPuente("Cada trazo del lote tiene que ser un objeto.")
+            pasos += _pintar_un_trazo(doc, item)
+            capas.append(item.get("capa") or item.get("nombre") or "Trazo")
+        _refrescar(doc)
+        return {"trazos": len(trazos), "capas": capas, "motor": "lote", "pasos_emitidos": pasos}
+
+    return _con_historial(doc, "trazo.lote", accion, pasos_emitidos=pasos)
 
 
 def seleccion_definir(params):
@@ -1521,6 +1643,8 @@ HANDLERS = {
     "trazo.tinta": trazo_tinta,
     "forma.dibujar": forma_dibujar,
     "forma.rellenar": forma_rellenar,
+    "forma.poligono": forma_poligono,
+    "trazo.lote": trazo_lote,
     "seleccion.definir": seleccion_definir,
     "seleccion.modificar": seleccion_modificar,
     "filtro.aplicar": filtro_aplicar,

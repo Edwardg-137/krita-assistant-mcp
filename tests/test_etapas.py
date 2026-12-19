@@ -233,6 +233,7 @@ def test_boceto_sigue_el_ciclo_y_respeta_el_pincel_del_diseno(tmp_path):
         "capa.crear_raster",
         "trazo.pintar",
         "captura.lienzo",
+        "documento.guardar",
     ]
     assert puente.llamadas[3][1]["nombre"] == "Boceto"
     assert puente.llamadas[4][1]["preset"] == "c)_Pencil-1_Hard"
@@ -276,7 +277,7 @@ def test_huesos_en_animacion_es_raster_y_en_dibujo_es_svg(tmp_path):
     assert "capa.crear_vector" in _metodos(estatico)
     assert "vector.anadir" in _metodos(estatico)
     assert "trazo.pintar" not in _metodos(estatico)
-    assert estatico.llamadas[-2][1]["svg"] == SVG
+    assert next(params["svg"] for metodo, params in estatico.llamadas if metodo == "vector.anadir") == SVG
 
     crear_o_actualizar(tmp_path / "Zarek-correr.design.md", {"tipo": "animación"}, workspace=tmp_path)
     archivo = tmp_path / "Zarek-correr.kra"
@@ -295,7 +296,7 @@ def test_huesos_en_animacion_es_raster_y_en_dibujo_es_svg(tmp_path):
     )
     assert "capa.crear_raster" in _metodos(animado)
     assert "trazo.pintar" in _metodos(animado)
-    assert animado.llamadas[-2][1]["nombre_capa"] == "Huesos"
+    assert next(params["nombre_capa"] for metodo, params in animado.llamadas if metodo == "trazo.pintar") == "Huesos"
 
 
 def test_volumenes_no_borra_huesos_y_lineart_no_borra_guias(tmp_path):
@@ -314,7 +315,7 @@ def test_volumenes_no_borra_huesos_y_lineart_no_borra_guias(tmp_path):
     puente = Puente(info)
     ejecutar_etapa("volumenes", svg=SVG, cliente=puente, workspace=tmp_path, momento=MOMENTO)
     assert "capa.borrar" not in _metodos(puente)
-    assert puente.llamadas[-2][1]["capa"] == "Volumenes"
+    assert next(params["capa"] for metodo, params in puente.llamadas if metodo == "vector.anadir") == "Volumenes"
     with pytest.raises(ErrorEtapa):
         ejecutar_etapa("volumenes", svg=SVG, nombre_capa="Huesos", cliente=Puente(info), workspace=tmp_path)
 
@@ -322,8 +323,9 @@ def test_volumenes_no_borra_huesos_y_lineart_no_borra_guias(tmp_path):
     ejecutar_etapa("lineart", puntos=PUNTOS, cliente=tinta, workspace=tmp_path, momento=datetime(2026, 12, 17, 18, 6, 0))
     assert "trazo.linea" in _metodos(tinta)
     assert "capa.borrar" not in _metodos(tinta)
-    assert tinta.llamadas[-2][1]["capa"] == "Lineart"
-    assert tinta.llamadas[-2][1]["preset"] == "d)_Ink-3_Gpen"
+    tinta_trazo = next(params for metodo, params in tinta.llamadas if metodo == "trazo.linea")
+    assert tinta_trazo["capa"] == "Lineart"
+    assert tinta_trazo["preset"] == "d)_Ink-3_Gpen"
 
     uniforme = Puente(info)
     ejecutar_etapa(
@@ -453,7 +455,7 @@ def test_idea_no_pinta_ni_pisa_decisiones_y_prepara_grupos_solo_si_se_pide(tmp_p
     assert "`/idea`:" in texto
     assert "sin respaldo" in texto
     master = (tmp_path / "master-zarek.design.md").read_text(encoding="utf-8")
-    assert "Zarek-saltar.design.md" in master
+    assert "Zarek-saltar.design.md" not in master
 
     con_lienzo = Puente(_documento(tmp_path))
     ejecutar_etapa(
@@ -470,6 +472,7 @@ def test_idea_no_pinta_ni_pisa_decisiones_y_prepara_grupos_solo_si_se_pide(tmp_p
         "captura.lienzo",
         "capa.crear_grupo",
         "captura.lienzo",
+        "documento.guardar",
     ]
     assert con_lienzo.llamadas[2][1] == {"nombre": "Guías"}
     assert "trazo.pintar" not in _metodos(con_lienzo)

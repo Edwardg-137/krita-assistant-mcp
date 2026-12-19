@@ -62,7 +62,9 @@ def test_crea_hereda_y_no_borra_decisiones_ni_texto_manual(tmp_path):
     assert datos["efectivo"]["estilo"]["origen"] == "trabajo"
     assert datos["efectivo"]["sujeto"]["valor"] == "Ojos verdes, editado a mano."
     assert datos["maestro"]["ruta"].endswith("master-zarek.design.md")
-    assert "Zarek-saltar.design.md" in (tmp_path / "master-zarek.design.md").read_text(encoding="utf-8")
+    master_texto = (tmp_path / "master-zarek.design.md").read_text(encoding="utf-8")
+    assert "Zarek-saltar.design.md" not in master_texto
+    assert "Línea fina de serie." in master_texto
 
     crear_o_actualizar(trabajo, {"estilo": ""}, workspace=tmp_path)
     heredado = leer(trabajo, tmp_path)

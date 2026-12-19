@@ -25,6 +25,7 @@ except ImportError:
 
 from .errores import ErrorPuente
 from .history import PILA
+from .pinceles import PresetAmbiguo, PresetAusente, buscar_preset
 from .validacion import validar_captura, validar_trazo
 PRESETS_BOCETO = ("c)_Pencil-2", "c)_Pencil-1_Hard", "b)_Basic-1")
 
@@ -253,9 +254,11 @@ def _asegurar_capa(doc, nombre):
 def _preset(nombre):
     presets = Krita.instance().resources("preset")
     if nombre:
-        if nombre not in presets:
-            raise ErrorPuente("No existe el pincel %r. Usa el nombre exacto de un preset de Krita." % nombre)
-        return presets[nombre], nombre
+        try:
+            vivo = buscar_preset(nombre, list(presets.keys()))
+        except (PresetAusente, PresetAmbiguo) as exc:
+            raise ErrorPuente(str(exc)) from exc
+        return presets[vivo], vivo
     for candidato in PRESETS_BOCETO:
         if candidato in presets:
             return presets[candidato], candidato
@@ -342,7 +345,7 @@ def pintar(params):
         descripcion = (
             "capa nueva %s y trazo" % datos["nombre_capa"] if creada else "trazo en %s" % datos["nombre_capa"]
         )
-        pasos = PILA.anotar(_id_doc(doc), antes, estado_historial(), descripcion)
+        pasos = PILA.anotar(_id_doc(doc), antes, estado_historial(), descripcion, pasos_emitidos=1)
     return {
         "capa": datos["nombre_capa"],
         "capa_creada": creada,

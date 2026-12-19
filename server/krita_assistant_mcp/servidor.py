@@ -8,6 +8,7 @@ from mcp.types import CallToolResult, TextContent
 from krita_assistant_mcp import __version__
 from krita_assistant_mcp.captura import serializar_captura
 from krita_assistant_mcp.puente import ClientePuente, ErrorKrita
+from mcp.server.mcpserver.exceptions import ToolError
 from krita_assistant_plugin.config import cargar_token, host_resuelto, puerto_resuelto
 from krita_assistant_plugin.validacion import TrazoInvalido, validar_captura, validar_trazo
 
@@ -149,7 +150,7 @@ def krita_ping() -> str:
     try:
         return texto_ping(_cliente().llamar("ping", {}))
     except ErrorKrita as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 @mcp.tool()
@@ -162,7 +163,7 @@ def krita_capturar_lienzo(origen: str = "documento", tamano_maximo: int = 1280) 
     try:
         bruto = _cliente().llamar("lienzo.capturar", {"origen": origen, "tamano_maximo": tamano_maximo})
     except ErrorKrita as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
     return respuesta_captura(bruto)
 
 
@@ -185,7 +186,7 @@ def krita_pintar_trazo(
     try:
         return pintar_trazo(puntos, nombre_capa, color, tamano, opacidad, preset, incluir_captura)
     except (TrazoInvalido, ErrorKrita, ValueError) as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 @mcp.tool()
@@ -197,7 +198,7 @@ def krita_deshacer() -> str:
     try:
         resultado = _cliente().llamar("historial.deshacer", {})
     except ErrorKrita as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
     return str(resultado.get("mensaje") or "Se deshizo el último paso.")
 
 

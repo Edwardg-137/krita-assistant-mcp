@@ -6,9 +6,20 @@ el `.design.md` y no pinta; el lienzo se toca únicamente si el prompt lo pide.
 
 from pathlib import Path
 
+from krita_assistant_mcp.anatomia import (
+    ErrorAnatomia,
+    parece_humano,
+    svg_huesos,
+    svg_volumenes,
+    validar_huesos,
+    validar_volumenes,
+)
+from krita_assistant_mcp.curvas import es_taper, preparar_puntos
 from krita_assistant_mcp.diseno import (
     ErrorDiseno,
+    actualizar_capas,
     crear_o_actualizar,
+    es_master,
     exigir_design,
     guardar_ajustes_etapa,
     leer,
@@ -25,7 +36,7 @@ from krita_assistant_mcp.etapas import (
 )
 from krita_assistant_mcp.puente import ErrorKrita
 from krita_assistant_mcp.respaldos import respaldar_si_aplica
-from krita_assistant_mcp.rutas import workspace_actual
+from krita_assistant_mcp.rutas import workspace_actual, workspace_del_documento
 from krita_assistant_plugin.pinceles import resolver_rol
 from krita_assistant_plugin.referencias import es_referencia
 
@@ -64,10 +75,14 @@ def ejecutar_etapa(
     referencias=None,
     pendientes=None,
     decision=None,
+    paleta=None,
     fps=None,
     capas_captura=None,
     modo_fusion=None,
     heredar_alfa=None,
+    trazos=None,
+    curva=None,
+    anatomia=None,
     fotogramas=None,
     inicio=None,
     fin=None,
@@ -151,6 +166,8 @@ def ejecutar_etapa(
             alterar_claves=alterar_claves,
             claves=claves,
             smears=smears,
+            trazos=trazos,
+            curva=curva,
             borrar_claves=borrar_claves,
             pausas=pausas,
             aceleracion=aceleracion,
@@ -202,6 +219,7 @@ def ejecutar_etapa(
             referencias=referencias,
             pendientes=pendientes,
             decision=decision,
+            paleta=paleta,
             fps=fps,
             puntos=puntos,
             svg=svg,
@@ -230,8 +248,12 @@ def ejecutar_etapa(
         zonas=zonas,
         estilo=estilo,
         modo_fusion=modo_fusion,
-        heredar_alfa=heredar_alfa,
-        cliente=cliente,
+            heredar_alfa=heredar_alfa,
+            trazos=trazos,
+            curva=curva,
+            anatomia=anatomia,
+            sujeto=sujeto,
+            cliente=cliente,
         workspace=workspace,
         momento=momento,
     )
@@ -330,11 +352,17 @@ def _svg_sin_imagen(svg):
         raise ErrorEtapa("El SVG no puede incluir imágenes. Las guías son trazos editables.")
 
 
-def _exigir_geometria(plan, puntos, svg, color, zonas):
+def _exigir_geometria(plan, puntos, svg, color, zonas, trazos=None):
+    if trazos:
+        if not isinstance(trazos, list) or not trazos:
+            raise ErrorEtapa("«trazos» tiene que ser una lista con al menos un trazo.")
+        return
     trazo = plan["trazo"]
-    if trazo in {"paintPath", "paintLine"}:
+    if trazo in {"paintPath", "paintLine", "poligono"}:
         if not isinstance(puntos, list) or len(puntos) < 2:
             raise ErrorEtapa("Hacen falta al menos dos puntos [x, y] o [x, y, presión].")
+        if trazo == "poligono" and len(puntos) < 3:
+            raise ErrorEtapa("Un polígono cerrado necesita al menos tres puntos.")
     elif trazo == "svg":
         if not isinstance(svg, str) or not svg.strip():
             raise ErrorEtapa("Esta etapa pide formas SVG editables en el argumento svg.")
@@ -375,20 +403,62 @@ def _ajustes_prompt(plan):
     if plan["origen_rol"] == "prompt" and plan.get("rol"):
         ajustes["rol"] = plan["rol"]
     if plan["origen_presion"] == "prompt":
-        ajustes["presion"] = "sí" if plan["presion"] else "no"
+        ajustes["presion"] = "si" if plan["presion"] else "no"
     pinceles = {}
     if plan["origen_preset"] == "prompt" and plan.get("preset") and plan.get("rol"):
         pinceles[plan["rol"]] = {"preset": plan["preset"]}
     return ajustes, pinceles
 
 
-def _cerrar(path, workspace, comando, capas, respaldo, nota, momento, plan):
+def _cerrar(path, workspace, comando, capas, respaldo, nota, momento, plan, capas_meta=None):
     if path is None or not Path(path).is_file():
+        return None
+    if es_master(Path(path)):
         return None
     ajustes, pinceles = _ajustes_prompt(plan) if plan else ({}, {})
     if ajustes or pinceles:
         guardar_ajustes_etapa(path, nombre_etapa(comando), ajustes, pinceles, workspace)
+    if capas_meta:
+        actualizar_capas(path, capas_meta, workspace)
     return registrar_accion(path, comando, capas, str(respaldo) if respaldo else None, nota, momento, workspace)
+
+
+def _meta_capas(nombres, plan, comando):
+    tipo = (plan or {}).get("capa") or ""
+    return [
+        {
+            "capa": nombre,
+            "tipo": tipo,
+            "etapa": nombre_etapa(comando),
+            "creada_por": "etapa_ejecutar",
+            "bloqueada": "no",
+        }
+        for nombre in nombres
+        if nombre
+    ]
+
+
+def _guardar_documento(cliente, info):
+    """Persiste el .kra. No pasa por el flujo que copia otro respaldo."""
+    if not (info or {}).get("archivo"):
+        return None
+    return cliente.llamar("documento.guardar", {})
+
+
+def _sin_puntos_de_linea(pedido):
+    puntos = pedido.get("puntos")
+    if isinstance(puntos, list) and len(puntos) >= 2:
+        return False
+    for item in pedido.get("trazos") or []:
+        if not isinstance(item, dict):
+            continue
+        tipo = str(item.get("trazo") or item.get("tipo") or "").strip().lower()
+        if tipo in {"relleno", "poligono", "relleno_forma", "fill"}:
+            continue
+        puntos_item = item.get("puntos")
+        if isinstance(puntos_item, list) and len(puntos_item) >= 2:
+            return False
+    return True
 
 
 def _resolver_pincel(cliente, etapa, plan):
@@ -436,6 +506,20 @@ def _pintar(cliente, etapa, plan, nombre, puntos, svg, color, tamano, opacidad, 
                 "color": color,
                 "tamano": tamano,
                 "opacidad": opacidad,
+            },
+        )
+    if plan["trazo"] == "poligono":
+        return _paso(
+            cliente,
+            etapa,
+            "forma.poligono",
+            {
+                "puntos": puntos,
+                "capa": nombre,
+                "nombre": nombre,
+                "color": color,
+                "opacidad": opacidad,
+                "grosor": tamano,
             },
         )
     if plan["trazo"] == "svg":
@@ -506,6 +590,7 @@ def _zonas_de_color(zonas, color, nombre_base, info):
                 "y": item.get("y", 0),
                 "ancho": ancho,
                 "alto": alto,
+                "orden": item.get("orden"),
             }
         )
     return salida
@@ -527,8 +612,8 @@ def _dibujar(etapa, **pedido):
     _svg_sin_imagen(pedido.get("svg"))
     _rechazar_referencia(pedido.get("nombre_capa"))
     cliente = pedido["cliente"]
-    workspace = pedido["workspace"]
     info = _propiedades(cliente, etapa)
+    workspace = workspace_del_documento(pedido["workspace"], pedido.get("ruta"), info)
     path = _ruta_design(pedido.get("ruta"), info, workspace)
     vista = _leer_vista(path, workspace)
     plan = resolver(
@@ -543,8 +628,17 @@ def _dibujar(etapa, **pedido):
         nombre_capa=pedido.get("nombre_capa"),
         trabajo=vista,
         workspace=workspace,
+        sin_puntos_de_linea=_sin_puntos_de_linea(pedido),
     )
-    _exigir_geometria(plan, pedido.get("puntos"), pedido.get("svg"), pedido.get("color"), pedido.get("zonas"))
+    svg = _svg_anatomico(etapa, pedido, info, plan)
+    _exigir_geometria(
+        plan,
+        pedido.get("puntos"),
+        svg,
+        pedido.get("color"),
+        pedido.get("zonas"),
+        pedido.get("trazos"),
+    )
     _exigir_plan_permitido(etapa, plan)
     if plan["trazo"] == "relleno" and (not (info or {}).get("ancho") or not (info or {}).get("alto")):
         if not pedido.get("zonas"):
@@ -563,24 +657,35 @@ def _dibujar(etapa, **pedido):
         resultado = _pintar_sombras(cliente, etapa, plan, pedido, info, preset, operaciones)
     else:
         nombre = nombres[0]
-        if _ancla(info, nombre) is None:
-            _asegurar_capa(cliente, etapa, plan, None, nombre)
-            operaciones.append("capa.crear_vector" if plan["capa"] == "vector" else "capa.crear_raster")
-        resultado = _pintar(
-            cliente,
-            etapa,
-            plan,
-            nombre,
-            pedido.get("puntos"),
-            pedido.get("svg"),
-            pedido.get("color"),
-            pedido.get("tamano"),
-            pedido.get("opacidad"),
-            preset,
-            info,
-        )
-        operaciones.append(_metodo_trazo(plan["trazo"]))
+        if pedido.get("trazos"):
+            if not permitido(etapa.nombre, "trazo.lote"):
+                raise ErrorEtapa("/%s no puede usar trazo.lote." % etapa.nombre)
+            if _ancla(info, nombre) is None and plan["capa"] != "vector":
+                _asegurar_capa(cliente, etapa, plan, None, nombre)
+                operaciones.append("capa.crear_raster")
+            resultado = _pintar_lote(cliente, etapa, plan, pedido, nombre, preset)
+            operaciones.append("trazo.lote")
+        else:
+            if _ancla(info, nombre) is None:
+                _asegurar_capa(cliente, etapa, plan, None, nombre)
+                operaciones.append("capa.crear_vector" if plan["capa"] == "vector" else "capa.crear_raster")
+            puntos = _puntos_listos(pedido.get("puntos"), pedido.get("curva"), pedido.get("presion"), plan["trazo"] == "poligono")
+            resultado = _pintar(
+                cliente,
+                etapa,
+                plan,
+                nombre,
+                puntos,
+                svg,
+                pedido.get("color"),
+                pedido.get("tamano"),
+                pedido.get("opacidad"),
+                preset,
+                info,
+            )
+            operaciones.append(_metodo_trazo(plan["trazo"]))
     despues = _capturar(cliente, etapa)
+    guardado = _guardar_documento(cliente, info)
     aviso = None if path is not None and Path(path).is_file() else "No existe <trabajo>.design.md. El registro no se escribió."
     _cerrar(
         path,
@@ -591,6 +696,7 @@ def _dibujar(etapa, **pedido):
         _nota(plan, " ".join(str(pedido.get("indicacion") or "").split())),
         pedido.get("momento"),
         plan,
+        _meta_capas(nombres, plan, etapa.nombre),
     )
     return {
         "comando": etapa.nombre,
@@ -603,7 +709,93 @@ def _dibujar(etapa, **pedido):
         "design": None if path is None else str(path),
         "aviso_diseno": aviso,
         "modifico_documento": True,
+        "guardado": None if not guardado else guardado.get("ruta") or guardado.get("archivo"),
     }
+
+
+def _va_encima(zona):
+    orden = str(zona.get("orden") or "").lower()
+    if orden in {"encima", "sobre", "arriba"}:
+        return True
+    nombre = str(zona.get("nombre") or "").lower()
+    return any(clave in nombre for clave in ("luz", "luces", "rim", "brillo"))
+
+
+def _puntos_listos(puntos, curva, presion, cerrado=False):
+    if not isinstance(puntos, list) or len(puntos) < 2:
+        return puntos
+    if not curva and not es_taper(presion):
+        return puntos
+    try:
+        return preparar_puntos(puntos, curva=curva, presion=presion, cerrado=cerrado)
+    except ValueError as exc:
+        raise ErrorEtapa(str(exc)) from exc
+
+
+def _svg_anatomico(etapa, pedido, info, plan):
+    svg = pedido.get("svg")
+    if plan.get("trazo") != "svg" or etapa.nombre not in {"huesos", "volumenes"}:
+        return svg
+    anatomia = pedido.get("anatomia")
+    humano = (
+        anatomia in (True, "humano", "humana")
+        or isinstance(anatomia, dict)
+        or parece_humano(pedido.get("sujeto"), pedido.get("indicacion"), anatomia)
+    )
+    if not humano:
+        return svg
+    validar = validar_huesos if etapa.nombre == "huesos" else validar_volumenes
+    if isinstance(svg, str) and svg.strip():
+        try:
+            validar(svg)
+        except ErrorAnatomia as exc:
+            raise ErrorEtapa(str(exc)) from exc
+        return svg
+    pose = anatomia if isinstance(anatomia, dict) else {}
+    ancho = int((info or {}).get("ancho") or 1920)
+    alto = int((info or {}).get("alto") or 1080)
+    return svg_huesos(pose, ancho, alto) if etapa.nombre == "huesos" else svg_volumenes(pose, ancho, alto)
+
+
+def _tipo_lote(crudo, plan):
+    tipo = str(crudo.get("tipo") or crudo.get("trazo") or "").strip().lower().replace("_", "").replace(" ", "")
+    if tipo in {"poligono", "rellenoforma", "silueta", "fill"}:
+        return "poligono"
+    if tipo in {"path", "paintpath"}:
+        return "path"
+    if tipo in {"linea", "paintline"}:
+        return "linea"
+    return "linea" if plan.get("trazo") == "paintLine" else "path"
+
+
+def _pintar_lote(cliente, etapa, plan, pedido, nombre, preset):
+    items = []
+    for crudo in pedido["trazos"]:
+        if not isinstance(crudo, dict):
+            raise ErrorEtapa("Cada trazo del lote tiene que ser un objeto.")
+        tipo = _tipo_lote(crudo, plan)
+        puntos = _puntos_listos(
+            crudo.get("puntos"),
+            crudo.get("curva", pedido.get("curva")),
+            crudo.get("presion", pedido.get("presion")),
+            tipo == "poligono",
+        )
+        capa = crudo.get("capa") or crudo.get("nombre") or nombre
+        items.append(
+            {
+                "tipo": tipo,
+                "puntos": puntos,
+                "capa": capa,
+                "nombre": capa,
+                "preset": crudo.get("preset") or preset,
+                "color": crudo.get("color", pedido.get("color")),
+                "tamano": crudo.get("grosor", crudo.get("tamano", crudo.get("size", pedido.get("tamano")))),
+                "opacidad": crudo.get("opacidad", pedido.get("opacidad")),
+                "modo_fusion": crudo.get("modo_fusion"),
+                "heredar_alfa": crudo.get("heredar_alfa"),
+            }
+        )
+    return _paso(cliente, etapa, "trazo.lote", {"trazos": items})
 
 
 def _metodo_trazo(trazo):
@@ -612,6 +804,7 @@ def _metodo_trazo(trazo):
         "paintLine": "trazo.linea",
         "svg": "vector.anadir",
         "relleno": "forma.rellenar",
+        "poligono": "forma.poligono",
     }.get(trazo, trazo)
 
 
@@ -626,13 +819,19 @@ def _pintar_color(cliente, etapa, plan, pedido, info, operaciones):
     zonas = _zonas_de_color(pedido.get("zonas"), pedido.get("color"), plan.get("nombre_capa"), info)
     lineart = "Lineart" if _ancla(info, "Lineart") else None
     resultados = []
+    piso = None
     for zona in zonas:
         if _ancla(info, zona["nombre"]) is None:
             _asegurar_capa(cliente, etapa, plan, None, zona["nombre"])
             operaciones.append("capa.crear_vector" if plan["capa"] == "vector" else "capa.crear_raster")
         if lineart:
-            _paso(cliente, etapa, "capa.mover", {"capa": zona["nombre"], "debajo_de": lineart})
+            # La base queda justo bajo Lineart. El color siguiente va debajo de esa pila.
+            # Una luz o un rim queda bajo Lineart y encima de la base.
+            ancla = lineart if piso is None or _va_encima(zona) else piso
+            _paso(cliente, etapa, "capa.mover", {"capa": zona["nombre"], "debajo_de": ancla})
             operaciones.append("capa.mover")
+            if not _va_encima(zona):
+                piso = zona["nombre"]
         resultados.append(
             _paso(
                 cliente,
@@ -689,6 +888,11 @@ def _pintar_sombras(cliente, etapa, plan, pedido, info, preset, operaciones):
     heredar = True if pedido.get("heredar_alfa") is None else bool(pedido.get("heredar_alfa"))
     _paso(cliente, etapa, "capa.modo_fusion", {"capa": nombre, "modo": modo, "heredar_alfa": heredar})
     operaciones.append("capa.modo_fusion")
+    if pedido.get("trazos"):
+        if not permitido(etapa.nombre, "trazo.lote"):
+            raise ErrorEtapa("/%s no puede usar trazo.lote." % etapa.nombre)
+        operaciones.append("trazo.lote")
+        return _pintar_lote(cliente, etapa, plan, pedido, nombre, preset)
     resultado = _pintar(
         cliente,
         etapa,
@@ -728,8 +932,8 @@ def _revisar(etapa, **pedido):
             raise ErrorEtapa("Revisar es solo lectura y no acepta %s." % clave)
     _svg_sin_imagen(pedido.get("svg"))
     cliente = pedido["cliente"]
-    workspace = pedido["workspace"]
     info = _propiedades(cliente, etapa)
+    workspace = workspace_del_documento(pedido["workspace"], pedido.get("ruta"), info)
     path = _ruta_design(pedido.get("ruta"), info, workspace)
     antes = None
     if path is not None and Path(path).is_file():
@@ -787,12 +991,12 @@ def _idea(etapa, **pedido):
         raise ErrorEtapa("Idea no dibuja trazos, no exporta y no pinta el lienzo.")
     _svg_sin_imagen(pedido.get("svg"))
     cliente = pedido["cliente"]
-    workspace = pedido["workspace"]
     grupos = list(pedido.get("grupos") or [])
     toca = bool(pedido.get("preparar_lienzo") or grupos or pedido.get("ancho") or pedido.get("alto"))
     info = None
     if toca or not pedido.get("ruta"):
         info = _propiedades(cliente, etapa)
+    workspace = workspace_del_documento(pedido["workspace"], pedido.get("ruta"), info)
     path = _ruta_design(pedido.get("ruta"), info, workspace)
     if path is None:
         raise ErrorEtapa(
@@ -822,6 +1026,7 @@ def _idea(etapa, **pedido):
                 _paso(cliente, etapa, "capa.crear_grupo", {"nombre": nombre})
                 operaciones.append("capa.crear_grupo")
         despues = _capturar(cliente, etapa)
+    guardado = _guardar_documento(cliente, info) if toca else None
     cambios = {
         clave: valor
         for clave, valor in {
@@ -835,8 +1040,9 @@ def _idea(etapa, **pedido):
             "pendientes": pedido.get("pendientes"),
             "decision": pedido.get("decision"),
             "fps": pedido.get("fps"),
+            "paleta": pedido.get("paleta"),
         }.items()
-        if valor not in (None, "")
+        if valor not in (None, "", [])
     }
     if pedido.get("master"):
         cambios["master"] = _normalizar_master(pedido["master"])
@@ -864,6 +1070,7 @@ def _idea(etapa, **pedido):
         "operaciones": operaciones,
         "design": str(path),
         "modifico_documento": toca,
+        "guardado": None if not guardado else guardado.get("ruta") or guardado.get("archivo"),
         "nunca": list(etapa.nunca),
     }
 

@@ -14,9 +14,9 @@ from .pila import PilaIA
 PILA = PilaIA()
 
 
-def registrar(doc_id, antes, despues, comando):
+def registrar(doc_id, antes, despues, comando, pasos_emitidos=None):
     """Anota el comando si Krita sumó historial nativo. Devuelve esos pasos."""
-    pasos = PILA.anotar(doc_id, antes, despues, comando)
+    pasos = PILA.anotar(doc_id, antes, despues, comando, pasos_emitidos=pasos_emitidos)
     return {"comando": comando, "pasos_nativos": pasos, "descripcion": comando}
 
 

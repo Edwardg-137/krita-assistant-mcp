@@ -195,7 +195,8 @@ def test_poses_clave_dibuja_extremos_con_cebolla_y_sin_intermedios(tmp_path):
     assert all(params["accion"] == "insertar" for metodo, params in puente.llamadas if metodo == "animacion.clave")
     pintados = [params["nombre_capa"] for metodo, params in puente.llamadas if metodo == "trazo.pintar"]
     assert pintados == ["Poses clave", "Poses clave"]
-    assert puente.llamadas[-2] == ("animacion.cebolla", {"activo": True})
+    assert ("animacion.cebolla", {"activo": True}) in puente.llamadas
+    assert _metodos(puente)[-1] == "documento.guardar"
     assert _metodos(puente).index("captura.lienzo") < _metodos(puente).index("trazo.pintar")
     preset = next(params["preset"] for metodo, params in puente.llamadas if metodo == "trazo.pintar")
     assert preset == "c)_Pencil-2"
@@ -270,7 +271,8 @@ def test_transicion_prepara_o_dibuja_sin_tocar_las_claves(tmp_path):
     assert "trazo.pintar" not in _metodos(preparar)
     assert "trazo.linea" not in _metodos(preparar)
     assert [params["fotograma"] for metodo, params in preparar.llamadas if metodo == "animacion.clave"] == [4, 6]
-    assert preparar.llamadas[-2][0] == "animacion.cebolla"
+    assert any(metodo == "animacion.cebolla" for metodo, _params in preparar.llamadas)
+    assert _metodos(preparar)[-1] == "documento.guardar"
     assert next(params for metodo, params in preparar.llamadas if metodo == "capa.crear_raster")["nombre"] == "Transicion"
 
     dibujar = Puente(info)

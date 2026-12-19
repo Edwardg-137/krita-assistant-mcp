@@ -5,6 +5,7 @@ el rol, la presión, el fps y el ritmo no quedan fijos: manda el prompt, luego
 `<trabajo>.design.md`, luego el master y al final este archivo.
 """
 
+import unicodedata
 from dataclasses import dataclass
 
 from krita_assistant_mcp.diseno import leer, precedencia
@@ -122,7 +123,7 @@ ETAPAS = (
             "Modificar capas de lineart o de color.",
         ),
         nombre_capa="Boceto",
-        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.pintar", "trazo.linea", "vector.anadir"),
+        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.pintar", "trazo.linea", "trazo.lote", "forma.poligono", "vector.anadir"),
         indicacion="masas generales, línea de acción y encuadre",
         pista="Pasa los puntos del gesto en `puntos`. El trazo por defecto es paintPath: un solo Ctrl+Z.",
     ),
@@ -146,8 +147,11 @@ ETAPAS = (
         metodos=("capa.crear_vector", "capa.crear_raster", "vector.anadir", "trazo.pintar", "trazo.linea"),
         indicacion="pose, acción, proporciones o sujeto",
         pista=(
-            "En dibujo estático pasa `svg` con formas editables. En animación pasa `puntos`. "
-            "No reutilices la capa Boceto."
+            "En un personaje humano pasa `anatomia` (o el sujeto) y el servidor arma el rig completo: "
+            "línea de acción, canon en cabezas, cráneo con eje facial, cejas y mandíbula, "
+            "cervical, dorsal y lumbar, hombros y clavículas, cadera en contrapposto, caja torácica, "
+            "pelvis, articulaciones de brazos y piernas con pies en el suelo, y el eje del prop. "
+            "También puedes pasar ese `svg`. En animación pasa `puntos`. No reutilices la capa Boceto."
         ),
     ),
     _etapa(
@@ -170,7 +174,11 @@ ETAPAS = (
         nombre_capa="Volumenes",
         metodos=("capa.crear_vector", "capa.crear_raster", "vector.anadir", "trazo.pintar", "trazo.linea"),
         indicacion="maniquí, cajas, cilindros y perspectiva",
-        pista="Dibuja el maniquí en la capa Volumenes. No borres Huesos ni pases a lineart.",
+        pista=(
+            "Sobre el rig, construye volúmenes sólidos: cilindros de brazos y piernas con elipse de perspectiva, "
+            "bloque de torso, pectorales y deltoides, bloque pélvico, masa de cabello y masa de ropa. "
+            "Pasa `anatomia` para generarlos, o el `svg`. No borres Huesos ni pases a lineart."
+        ),
     ),
     _etapa(
         nombre="lineart",
@@ -189,11 +197,13 @@ ETAPAS = (
             "Borrar las capas guía.",
         ),
         nombre_capa="Lineart",
-        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.linea", "trazo.pintar", "vector.anadir"),
+        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.linea", "trazo.pintar", "trazo.lote", "forma.poligono", "vector.anadir"),
         indicacion="grosor, estilo de tinta y zonas a limpiar",
         pista=(
-            "Pasa `puntos` con presión variable [x, y, presión]. Si el usuario pide un trazo uniforme, "
-            "usa trazo paintPath. Si pide curvas editables, pasa `svg`."
+            "Pasa `puntos` con presión variable [x, y, presión], o `trazos` para un lote. "
+            "`curva: true` suaviza con Catmull-Rom; también valen chaikin y bezier. "
+            "`presion: taper` entra y sale en punta, como la tinta de Hades o Hollow Knight. "
+            "Si el usuario pide un trazo uniforme, usa paintPath. Si pide curvas editables, pasa `svg`."
         ),
     ),
     _etapa(
@@ -218,13 +228,20 @@ ETAPAS = (
             "capa.crear_raster",
             "capa.crear_vector",
             "forma.rellenar",
+            "forma.poligono",
             "trazo.pintar",
             "trazo.linea",
+            "trazo.lote",
             "vector.anadir",
             "capa.mover",
         ),
         indicacion="paleta o zonas de color base",
-        pista="Pasa `color` (#RRGGBB) o `zonas`. Cada zona queda en su capa, debajo de Lineart.",
+        pista=(
+            "Pasa `color` (#RRGGBB), `zonas` o `trazos` con `tipo: poligono` para siluetas rellenas. "
+            "La primera zona queda justo bajo Lineart. Las siguientes quedan debajo de la anterior, "
+            "así el color nuevo no tapa al viejo. Una zona de luz (`orden: encima` o nombre con luz/rim) "
+            "queda bajo Lineart y encima del color base."
+        ),
     ),
     _etapa(
         nombre="sombras",
@@ -248,14 +265,18 @@ ETAPAS = (
             "capa.crear_vector",
             "trazo.linea",
             "trazo.pintar",
+            "trazo.lote",
+            "forma.poligono",
             "vector.anadir",
             "capa.mover",
             "capa.modo_fusion",
         ),
         indicacion="dirección de luz, ambiente y estilo cel o suave",
         pista=(
-            "Pasa `puntos` en la capa Sombras. El estilo suave usa paintLine y multiply; "
-            "el cel, paintPath. No pintes en Color ni en Lineart."
+            "Pasa `puntos` o un lote `trazos` con polígonos de sombra dura. "
+            "La capa queda bajo Lineart y no sube sobre otras capas de color por accidente. "
+            "El estilo suave usa paintLine y multiply; el cel, paintPath y modo normal. "
+            "No pintes en Color ni en Lineart."
         ),
     ),
     _etapa(
@@ -275,7 +296,7 @@ ETAPAS = (
             "Cambiar la pose o la anatomía base.",
         ),
         nombre_capa="Detalles",
-        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.linea", "trazo.pintar", "vector.anadir"),
+        metodos=("capa.crear_raster", "capa.crear_vector", "trazo.linea", "trazo.pintar", "trazo.lote", "forma.poligono", "vector.anadir"),
         indicacion="texturas, realismo, reflejos y acabado",
         pista="Pasa `puntos` con presión en la capa Detalles. No muevas las capas de la pose.",
     ),
@@ -301,6 +322,8 @@ ETAPAS = (
             "capa.crear_raster",
             "trazo.pintar",
             "trazo.linea",
+            "trazo.lote",
+            "forma.poligono",
             "animacion.fps",
             "animacion.rango",
             "animacion.fotograma",
@@ -335,6 +358,8 @@ ETAPAS = (
             "capa.crear_raster",
             "trazo.pintar",
             "trazo.linea",
+            "trazo.lote",
+            "forma.poligono",
             "animacion.fps",
             "animacion.rango",
             "animacion.fotograma",
@@ -371,6 +396,8 @@ ETAPAS = (
             "capa.crear_raster",
             "trazo.pintar",
             "trazo.linea",
+            "trazo.lote",
+            "forma.poligono",
             "animacion.fps",
             "animacion.rango",
             "animacion.fotograma",
@@ -405,6 +432,8 @@ ETAPAS = (
             "capa.crear_raster",
             "trazo.pintar",
             "trazo.linea",
+            "trazo.lote",
+            "forma.poligono",
             "animacion.fps",
             "animacion.rango",
             "animacion.fotograma",
@@ -540,7 +569,7 @@ ANTERIORES = {
     "animar": (),
 }
 
-TRAZOS_RASTER = frozenset({"paintPath", "paintLine", "relleno"})
+TRAZOS_RASTER = frozenset({"paintPath", "paintLine", "relleno", "poligono"})
 
 
 def especificacion(comando: str | None = None):
@@ -613,24 +642,38 @@ def normalizar_trazo(valor):
         return "svg"
     if texto in {"relleno", "fill"}:
         return "relleno"
+    if compacto in {"poligono", "rellenoforma", "relleno_forma", "silueta"}:
+        return "poligono"
     raise ErrorEtapa(
-        "Trazo desconocido: %s. Usa paintPath, paintLine, svg, relleno o ninguno." % valor
+        "Trazo desconocido: %s. Usa paintPath, paintLine, svg, relleno, poligono o ninguno." % valor
     )
 
 
+def _sin_acentos(texto):
+    descompuesto = unicodedata.normalize("NFD", str(texto))
+    return "".join(caracter for caracter in descompuesto if unicodedata.category(caracter) != "Mn")
+
+
 def normalizar_presion(valor):
+    """Acepta sí/si/SÍ, no/NO y booleanos. `sí` lleva í, no á."""
     if valor is None:
         return None
     if isinstance(valor, bool):
         return valor
-    texto = str(valor).strip().lower().replace("á", "a")
+    if isinstance(valor, (int, float)):
+        if valor == 1:
+            return True
+        if valor == 0:
+            return False
+        raise ErrorEtapa("Presión desconocida: %s. Usa sí, si o no." % valor)
+    texto = " ".join(_sin_acentos(str(valor).strip()).casefold().split())
     if texto == "":
         return None
-    if texto in {"1", "si", "true", "yes", "con", "variable"}:
+    if texto in {"1", "si", "true", "yes", "con", "variable", "taper"}:
         return True
     if texto in {"0", "no", "false", "sin"}:
         return False
-    raise ErrorEtapa("Presión desconocida: %s. Usa sí o no." % valor)
+    raise ErrorEtapa("Presión desconocida: %s. Usa sí, si o no." % valor)
 
 
 def _fila(vista, comando) -> dict:
@@ -696,6 +739,7 @@ def resolver(
     master=None,
     ruta=None,
     workspace=None,
+    sin_puntos_de_linea=False,
 ) -> dict:
     """Resuelve capa, trazo, rol y presión de una etapa.
 
@@ -710,6 +754,19 @@ def resolver(
     maestro = master or {}
     fila_trabajo = _fila(trabajo, etapa.nombre)
     fila_master = _fila(maestro, etapa.nombre)
+    trazo_guardado = normalizar_trazo(fila_trabajo.get("trazo"))
+    trazo_guardado_master = normalizar_trazo(fila_master.get("trazo"))
+    presion_guardada = normalizar_presion(fila_trabajo.get("presion"))
+    presion_guardada_master = normalizar_presion(fila_master.get("presion"))
+    # Un relleno, o una llamada sin puntos, no hereda el paintLine de ## Etapas.
+    # La presión guardada en esa fila tampoco puede volver a imponer paintLine.
+    if sin_puntos_de_linea and normalizar_trazo(trazo) is None and normalizar_presion(presion) is None:
+        if trazo_guardado in {"paintLine", "paintPath"}:
+            trazo_guardado = None
+            presion_guardada = None
+        if trazo_guardado_master in {"paintLine", "paintPath"}:
+            trazo_guardado_master = None
+            presion_guardada_master = None
 
     capa_prompt = normalizar_capa(capa)
     trazo_prompt = normalizar_trazo(trazo)
@@ -744,14 +801,14 @@ def resolver(
     )
     trazo_res, origen_trazo = precedencia(
         trazo_prompt,
-        normalizar_trazo(fila_trabajo.get("trazo")),
-        normalizar_trazo(fila_master.get("trazo")),
+        trazo_guardado,
+        trazo_guardado_master,
         None,
     )
     presion_res, origen_presion = precedencia(
         presion_prompt,
-        normalizar_presion(fila_trabajo.get("presion")),
-        normalizar_presion(fila_master.get("presion")),
+        presion_guardada,
+        presion_guardada_master,
         None,
     )
     if capa_res is None:
@@ -977,11 +1034,13 @@ def render_prompt(etapa: Etapa, indicacion: str) -> str:
             [
                 "Llama a etapa_ejecutar con comando «idea».",
                 "Ella crea o actualiza `<trabajo>.design.md` sin borrar `## Decisiones` ni el texto que el usuario escribió.",
-                "Si nombras un master, lo enlaza o lo crea (`master-<nombre>.design.md`).",
+                "Si nombras un master que no existe, crea la plantilla (`master-<nombre>.design.md`). "
+                "Si el master ya existe, no lo reescribe.",
+                "Un `/idea` sobre el propio master no escribe `## Registro`: el registro vive en el .design.md del trabajo.",
                 "Solo si el usuario pidió preparar el lienzo o los grupos, la herramienta respalda el .kra, "
-                "hace krita_capturar_lienzo antes, crea esos grupos y vuelve a capturar.",
+                "hace krita_capturar_lienzo antes, crea esos grupos, guarda el .kra y vuelve a capturar.",
                 "No dibuja trazos y no exporta.",
-                "Al terminar anota la acción en `## Registro`.",
+                "Al terminar, si el archivo es el del trabajo, anota la acción en `## Registro` y actualiza `## Capas`.",
             ]
         )
     else:
@@ -993,10 +1052,10 @@ def render_prompt(etapa: Etapa, indicacion: str) -> str:
                 "2. Respalda el .kra en `.krita-backups/` antes de modificar el documento.",
                 "3. krita_capturar_lienzo antes de pintar.",
                 "4. Crea o reutiliza la capa de esta etapa, resuelve el rol de pincel y pinta "
-                "con el trazo resuelto (paintPath es la operación de krita_pintar_trazo, un solo Ctrl+Z; "
-                "paintLine lleva presión y se deshace de un golpe).",
-                "5. krita_capturar_lienzo después de pintar.",
-                "6. Anota la acción en `## Registro`: comando, capas, respaldo y el parámetro que el prompt haya fijado.",
+                "con el trazo resuelto. Un lote va en `trazos` (una sola llamada, un solo respaldo). "
+                "`curva` suaviza el contorno. Un polígono cerrado relleno usa trazo poligono.",
+                "5. krita_capturar_lienzo después de pintar y guarda el .kra.",
+                "6. Anota la acción en `## Registro` y actualiza `## Capas`.",
                 "No llames aparte a krita_pintar_trazo ni a krita_trazo_linea: un segundo trazo duplicaría el respaldo.",
                 "Si el resultado no corresponde, krita_deshacer revierte el ciclo y corrige con otra llamada a etapa_ejecutar.",
             ]

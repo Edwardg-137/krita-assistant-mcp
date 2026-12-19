@@ -38,8 +38,16 @@ def pasos_registrados(antes, despues):
     return 0
 
 
-def puede_deshacer(cola_guardada, estado_actual):
-    """False si alguien editó el documento después y deshacer pisaría ese trabajo."""
-    if cola_guardada is None or estado_actual is None:
+def puede_deshacer(cola_guardada, estado_actual, indice_guardado=None):
+    """False si alguien editó el documento después y deshacer pisaría ese trabajo.
+
+    El índice guardado manda: la ventana de nombres del docker se desplaza y
+    dejaría un falso «el documento cambió» después de un deshacer correcto.
+    """
+    if estado_actual is None:
+        return True
+    if indice_guardado is not None and estado_actual[0] == indice_guardado:
+        return True
+    if cola_guardada is None:
         return True
     return cola(estado_actual) == list(cola_guardada)

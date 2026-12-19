@@ -21,6 +21,7 @@ from krita_assistant_mcp.rutas import workspace_actual
 from krita_assistant_plugin.catalogo import TODOS, nombre_herramienta
 from krita_assistant_plugin.pinceles import PresetAmbiguo, PresetAusente
 from krita_assistant_plugin.referencias import ErrorReferencia
+from mcp.server.mcpserver.exceptions import ToolError
 
 _FALLOS = (
     ErrorKrita,
@@ -44,7 +45,7 @@ def _correr(metodo, params):
     try:
         return _texto(ejecutar(metodo, params))
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def _firma(campos):
@@ -211,7 +212,7 @@ def design_leer(ruta: str) -> str:
     try:
         return _texto(leer(ruta, workspace_actual()))
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def design_crear_o_actualizar(
@@ -229,6 +230,7 @@ def design_crear_o_actualizar(
     decision: str | None = None,
     pincel_rol: str | None = None,
     pincel_preset: str | None = None,
+    paleta: list | dict | str | None = None,
     crear_master: bool = False,
 ) -> str:
     """Crea o actualiza el .design.md. No borra decisiones ni el texto que ya estaba."""
@@ -246,6 +248,7 @@ def design_crear_o_actualizar(
             "referencias": referencias,
             "pendientes": pendientes,
             "decision": decision,
+            "paleta": paleta,
         }.items()
         if valor is not None
     }
@@ -254,7 +257,7 @@ def design_crear_o_actualizar(
     try:
         return _texto(crear_o_actualizar(ruta, cambios, workspace_actual(), crear_master=crear_master))
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def design_registrar_accion(
@@ -268,7 +271,7 @@ def design_registrar_accion(
     try:
         return _texto(registrar_accion(ruta, comando, capas, respaldo, nota or "", workspace=workspace_actual()))
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def krita_respaldar() -> str:
@@ -277,9 +280,9 @@ def krita_respaldar() -> str:
         info = cliente_por_defecto().llamar("documento.propiedades", {})
         destino = respaldar_si_aplica(info, workspace_actual())
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
     if destino is None:
-        raise RuntimeError("No hay un .kra guardado en la carpeta de trabajo que respaldar.")
+        raise ToolError("No hay un .kra guardado en la carpeta de trabajo que respaldar.")
     return _texto({"respaldo": str(destino)})
 
 
@@ -296,7 +299,7 @@ def etapa_resolver(
     trazo: str | None = None,
     rol: str | None = None,
     preset: str | None = None,
-    presion: bool | None = None,
+    presion: bool | str | None = None,
     estilo: str | None = None,
     nombre_capa: str | None = None,
 ) -> str:
@@ -318,7 +321,7 @@ def etapa_resolver(
             )
         )
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def etapa_ejecutar(
@@ -330,7 +333,7 @@ def etapa_ejecutar(
     trazo: str | None = None,
     rol: str | None = None,
     preset: str | None = None,
-    presion: bool | None = None,
+    presion: bool | str | None = None,
     nombre_capa: str | None = None,
     puntos: list | None = None,
     svg: str | None = None,
@@ -352,10 +355,14 @@ def etapa_ejecutar(
     referencias: str | None = None,
     pendientes: str | None = None,
     decision: str | None = None,
+    paleta: list | dict | str | None = None,
     fps: str | None = None,
     capas_captura: list | None = None,
     modo_fusion: str | None = None,
     heredar_alfa: bool | None = None,
+    trazos: list | None = None,
+    curva: bool | str | None = None,
+    anatomia: bool | str | dict | None = None,
     fotogramas: list | None = None,
     inicio: int | None = None,
     fin: int | None = None,
@@ -415,10 +422,14 @@ def etapa_ejecutar(
                 referencias=referencias,
                 pendientes=pendientes,
                 decision=decision,
+                paleta=paleta,
                 fps=fps,
                 capas_captura=capas_captura,
                 modo_fusion=modo_fusion,
                 heredar_alfa=heredar_alfa,
+                trazos=trazos,
+                curva=curva,
+                anatomia=anatomia,
                 fotogramas=fotogramas,
                 inicio=inicio,
                 fin=fin,
@@ -441,7 +452,7 @@ def etapa_ejecutar(
             )
         )
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def _pedido_animacion(
@@ -523,7 +534,7 @@ def animar_iniciar(
     trazo: str | None = None,
     rol: str | None = None,
     preset: str | None = None,
-    presion: bool | None = None,
+    presion: bool | str | None = None,
     nombre_capa: str | None = None,
     color: str | None = None,
     tamano: float | None = None,
@@ -594,7 +605,7 @@ def animar_iniciar(
             )
         )
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def animar_avanzar(
@@ -606,7 +617,7 @@ def animar_avanzar(
     trazo: str | None = None,
     rol: str | None = None,
     preset: str | None = None,
-    presion: bool | None = None,
+    presion: bool | str | None = None,
     nombre_capa: str | None = None,
     color: str | None = None,
     tamano: float | None = None,
@@ -675,15 +686,18 @@ def animar_avanzar(
             )
         )
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
-def animar_estado() -> str:
-    """Devuelve el estado de la sesión /animar, el token vigente y la etapa siguiente."""
+def animar_estado(ruta: str | None = None) -> str:
+    """Devuelve el estado de la sesión /animar, el token vigente y la etapa siguiente.
+
+    Si el proceso se reinició, `ruta` (el .design.md) recupera la sesión guardada a su lado.
+    """
     try:
-        return _texto(_animar_estado())
+        return _texto(_animar_estado(ruta=ruta, workspace=workspace_actual()))
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def animar_cancelar() -> str:
@@ -691,7 +705,7 @@ def animar_cancelar() -> str:
     try:
         return _texto(_animar_cancelar())
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def exportar_ejecutar(
@@ -730,7 +744,7 @@ def exportar_ejecutar(
             )
         )
     except _FALLOS as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise ToolError(str(exc)) from exc
 
 
 def registrar_herramientas(mcp) -> None:

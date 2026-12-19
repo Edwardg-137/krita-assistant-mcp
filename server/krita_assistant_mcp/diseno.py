@@ -10,7 +10,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from krita_assistant_mcp.rutas import resolver_en_workspace, workspace_actual
+from krita_assistant_mcp.rutas import dentro_del_workspace, resolver_en_workspace, workspace_actual
 from krita_assistant_plugin.pinceles import ROLES
 
 _TITULO = re.compile(r"^#\s+(.+?)\s*$")
@@ -99,10 +99,18 @@ def precedencia(prompt, trabajo, master, defecto=None):
 
 
 def exigir_design(ruta, workspace=None) -> Path:
-    try:
-        path = resolver_en_workspace(ruta, workspace)
-    except ValueError as exc:
-        raise ErrorDiseno(str(exc)) from exc
+    """Acepta una ruta absoluta aunque el cwd del servidor no sea la carpeta de trabajo.
+
+    Una ruta relativa sigue teniendo que quedar dentro del workspace.
+    """
+    candidato = Path(ruta)
+    if candidato.is_absolute():
+        path = candidato.resolve()
+    else:
+        try:
+            path = resolver_en_workspace(ruta, workspace)
+        except ValueError as exc:
+            raise ErrorDiseno(str(exc)) from exc
     if not path.name.endswith(".design.md"):
         raise ErrorDiseno("El archivo tiene que llamarse <trabajo>.design.md o master-<nombre>.design.md.")
     return path
@@ -291,14 +299,21 @@ def efecto(trabajo: dict, maestro: dict | None) -> dict:
 def _cargar_maestro(enlace, carpeta, workspace):
     if not enlace:
         return None, None
+    nombre = Path(str(enlace).strip())
+    carpeta = Path(carpeta).resolve()
+    if nombre.is_absolute():
+        ruta = nombre.resolve()
+    else:
+        ruta = (carpeta / nombre).resolve()
     try:
-        ruta = resolver_en_workspace(carpeta / enlace, workspace)
+        ruta.relative_to(carpeta)
     except ValueError:
-        return None, "El master enlazado queda fuera de la carpeta de trabajo."
-    if not ruta.is_file():
-        return None, "No se encontró el master %s." % enlace
+        if not dentro_del_workspace(ruta, workspace):
+            return None, "El master enlazado queda fuera de la carpeta del diseño."
     if not ruta.name.endswith(".design.md"):
         return None, "El master tiene que ser un archivo .design.md."
+    if not ruta.is_file():
+        return None, "No se encontró el master %s." % enlace
     maestro = interpretar(parsear(ruta.read_text(encoding="utf-8")), master=True)
     maestro["ruta"] = str(ruta)
     return maestro, None
@@ -597,12 +612,11 @@ def registrar_accion(ruta, comando, capas=None, respaldo=None, nota="", momento=
     return leer(path, workspace)
 
 
-def _vincular_master(ruta_master, nombre_trabajo, workspace, cambios_master):
+def _crear_master_si_falta(ruta_master):
+    """Crea el master vacío. Si ya existe, no lo toca: el trabajo solo lo enlaza."""
     if ruta_master.is_file():
-        doc = parsear(ruta_master.read_text(encoding="utf-8"))
-    else:
-        doc = _plantilla_master(ruta_master.stem)
-    _aplicar(doc, {"vinculos": [nombre_trabajo], **(cambios_master or {})}, master=True)
+        return
+    doc = _plantilla_master(ruta_master.stem)
     ruta_master.parent.mkdir(parents=True, exist_ok=True)
     ruta_master.write_text(serializar(doc), encoding="utf-8")
 
@@ -611,6 +625,8 @@ def crear_o_actualizar(ruta, cambios=None, workspace=None, momento=None, crear_m
     """Crea el archivo o actualiza solo los campos pedidos, conservando el resto."""
     workspace = workspace or workspace_actual()
     cambios = dict(cambios or {})
+    if cambios.get("paleta") is not None:
+        cambios["paleta"] = normalizar_paleta(cambios["paleta"])
     path = exigir_design(ruta, workspace)
     master = es_master(path)
     if path.is_file():
@@ -625,21 +641,124 @@ def crear_o_actualizar(ruta, cambios=None, workspace=None, momento=None, crear_m
     _aplicar(doc, cambios, master)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(serializar(doc), encoding="utf-8")
-    if not master and (cambios.get("master") or crear_master):
+    if not master and crear_master:
         enlace = cambios.get("master") or _campos(doc.cuerpo("Trabajo") or "").get("master")
-        if enlace and crear_master:
+        if enlace:
+            ruta_master = _ruta_master(path, enlace)
+            _crear_master_si_falta(ruta_master)
+    return leer(path, workspace)
+
+
+def _ruta_master(path, enlace):
+    nombre = Path(str(enlace).strip())
+    if not nombre.name.endswith(".design.md"):
+        raise ErrorDiseno("El master tiene que ser un archivo .design.md.")
+    if nombre.is_absolute():
+        ruta = nombre.resolve()
+    else:
+        ruta = (path.parent / nombre).resolve()
+    try:
+        ruta.relative_to(path.parent.resolve())
+    except ValueError as exc:
+        raise ErrorDiseno("El master tiene que estar en la carpeta del diseño.") from exc
+    return ruta
+
+
+def normalizar_paleta(valor):
+    """Lista de {uso, color, notas} a partir de un dict, una lista o texto «nombre: #hex»."""
+    if not valor:
+        return []
+    if isinstance(valor, str):
+        texto = valor.strip()
+        if texto.startswith("[") or texto.startswith("{"):
+            import json
+
             try:
-                ruta_master = resolver_en_workspace(path.parent / enlace, workspace)
+                valor = json.loads(texto)
             except ValueError as exc:
-                raise ErrorDiseno(str(exc)) from exc
-            if not ruta_master.name.endswith(".design.md"):
-                raise ErrorDiseno("El master tiene que ser un archivo .design.md.")
-            _vincular_master(ruta_master, path.name, workspace, cambios.get("master_cambios"))
-        elif enlace:
-            try:
-                ruta_master = resolver_en_workspace(path.parent / enlace, workspace)
-            except ValueError:
-                ruta_master = None
-            if ruta_master is not None and ruta_master.is_file():
-                _vincular_master(ruta_master, path.name, workspace, None)
+                raise ErrorDiseno("La paleta no es JSON válido.") from exc
+        else:
+            valor = [parte.strip() for parte in texto.split(",") if parte.strip()]
+    if isinstance(valor, dict):
+        return [
+            {"uso": str(nombre).strip(), "color": str(color).strip(), "notas": ""}
+            for nombre, color in valor.items()
+            if str(nombre).strip()
+        ]
+    if not isinstance(valor, list):
+        raise ErrorDiseno("La paleta tiene que ser una lista o un objeto nombre → hex.")
+    filas = []
+    for item in valor:
+        if isinstance(item, str):
+            if ":" in item:
+                uso, color = item.split(":", 1)
+                filas.append({"uso": uso.strip(), "color": color.strip(), "notas": ""})
+            elif item.strip():
+                filas.append({"uso": item.strip(), "color": "", "notas": ""})
+            continue
+        if not isinstance(item, dict):
+            raise ErrorDiseno("Cada color de la paleta tiene que ser un nombre o un objeto.")
+        uso = str(item.get("uso") or item.get("nombre") or "").strip()
+        if not uso:
+            continue
+        filas.append(
+            {
+                "uso": uso,
+                "color": str(item.get("color") or item.get("hex") or "").strip(),
+                "notas": str(item.get("notas") or "").strip(),
+            }
+        )
+    return filas
+
+
+def actualizar_capas(ruta, filas, workspace=None) -> dict:
+    """Actualiza ## Capas del trabajo. No toca un master ni borra filas ajenas."""
+    workspace = workspace or workspace_actual()
+    path = exigir_design(ruta, workspace)
+    if not path.is_file() or es_master(path):
+        return leer(path, workspace) if path.is_file() else {}
+    doc = parsear(path.read_text(encoding="utf-8"))
+    actual = {}
+    orden = []
+    for celdas in _filas(doc.cuerpo("Capas") or ""):
+        nombre = celdas[0].strip()
+        if not nombre or nombre.lower() == "capa":
+            continue
+        actual[nombre] = {
+            "capa": nombre,
+            "tipo": celdas[1].strip() if len(celdas) > 1 else "",
+            "etapa": celdas[2].strip() if len(celdas) > 2 else "",
+            "creada_por": celdas[3].strip() if len(celdas) > 3 else "",
+            "bloqueada": celdas[4].strip() if len(celdas) > 4 else "",
+        }
+        orden.append(nombre)
+    for fila in filas or []:
+        nombre = str(fila.get("capa") or "").strip()
+        if not nombre:
+            continue
+        previo = actual.get(nombre) or {
+            "capa": nombre,
+            "tipo": "",
+            "etapa": "",
+            "creada_por": "",
+            "bloqueada": "no",
+        }
+        for clave in ("tipo", "etapa", "creada_por", "bloqueada"):
+            if fila.get(clave) not in (None, ""):
+                previo[clave] = str(fila[clave])
+        if nombre not in actual:
+            orden.append(nombre)
+        actual[nombre] = previo
+    lineas = [
+        "| capa | tipo | etapa | creada por | bloqueada |",
+        "| :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for nombre in orden:
+        fila = actual[nombre]
+        lineas.append(
+            "| %s | %s | %s | %s | %s |"
+            % (fila["capa"], fila["tipo"], fila["etapa"], fila["creada_por"], fila["bloqueada"])
+        )
+    doc.poner("Capas", "\n".join(lineas))
+    path.write_text(serializar(doc), encoding="utf-8")
     return leer(path, workspace)

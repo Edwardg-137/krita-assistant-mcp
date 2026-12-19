@@ -17,8 +17,10 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
 
     _rechazar_vector(pedido.get("tipo_capa"))
     cliente = pedido["cliente"]
-    workspace = pedido["workspace"]
     info = ciclo._propiedades(cliente, etapa)
+    from krita_assistant_mcp.rutas import workspace_del_documento
+
+    workspace = workspace_del_documento(pedido["workspace"], pedido.get("ruta"), info)
     if pedido.get("borrar_claves") and not (info or {}).get("archivo"):
         raise ErrorEtapa("No borro fotogramas clave sin un respaldo del .kra.")
     path = ciclo._ruta_design(pedido.get("ruta"), info, workspace)
@@ -35,6 +37,7 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
         nombre_capa=pedido.get("nombre_capa"),
         trabajo=vista,
         workspace=workspace,
+        sin_puntos_de_linea=not _hay_puntos(pedido),
     )
     if plan["capa"] != "paintlayer":
         raise ErrorEtapa("En Krita la línea de tiempo solo admite fotogramas clave en capas raster (paintlayer).")
@@ -46,7 +49,9 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
     fotogramas = _preparar_fotogramas(etapa, pedido)
     smears = _preparar_smears(pedido.get("smears"), plan)
     _rechazar_claves(etapa, pedido, fotogramas, smears)
-    pinta = bool(fotogramas and any(item.get("puntos") for item in fotogramas)) or bool(smears)
+    pinta = bool(
+        fotogramas and any(item.get("puntos") or item.get("trazos") for item in fotogramas)
+    ) or bool(smears)
     if pinta and plan["trazo"] in {"paintPath", "paintLine"}:
         ciclo._resolver_pincel(cliente, etapa, plan)
     elif pinta and plan["trazo"] == "ninguno":
@@ -70,6 +75,7 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
         operaciones,
     )
     despues = ciclo._capturar(cliente, etapa)
+    guardado = ciclo._guardar_documento(cliente, info)
     aviso = None if path is not None and Path(path).is_file() else "No existe <trabajo>.design.md. El registro no se escribió."
     ciclo._cerrar(
         path,
@@ -80,6 +86,7 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
         _nota_animacion(plan, fps, origen_fps, pedido, detalle),
         pedido.get("momento"),
         plan,
+        ciclo._meta_capas([nombre], plan, etapa.nombre),
     )
     return {
         "comando": etapa.nombre,
@@ -94,8 +101,20 @@ def ejecutar_animacion(etapa, **pedido) -> dict:
         "design": None if path is None else str(path),
         "aviso_diseno": aviso,
         "modifico_documento": True,
+        "guardado": None if not guardado else (guardado.get("ruta") or guardado.get("archivo")),
         "capa": nombre,
     }
+
+
+def _hay_puntos(pedido):
+    if isinstance(pedido.get("puntos"), list) and len(pedido["puntos"]) >= 2:
+        return True
+    for item in list(pedido.get("fotogramas") or []) + list(pedido.get("smears") or []):
+        if isinstance(item, dict) and isinstance(item.get("puntos"), list) and len(item["puntos"]) >= 2:
+            return True
+        if isinstance(item, dict) and isinstance(item.get("trazos"), list) and item["trazos"]:
+            return True
+    return False
 
 
 def resolver_fps(pedido, vista):
@@ -218,9 +237,21 @@ def _lista_fotogramas(crudo, exigir_puntos):
         if not isinstance(item, dict) or item.get("fotograma") is None:
             raise ErrorEtapa("Cada fotograma necesita su número.")
         puntos = item.get("puntos")
-        if exigir_puntos and (not isinstance(puntos, list) or len(puntos) < 2):
+        trazos = item.get("trazos")
+        tiene_puntos = isinstance(puntos, list) and len(puntos) >= 2
+        tiene_lote = isinstance(trazos, list) and len(trazos) > 0
+        if exigir_puntos and not tiene_puntos and not tiene_lote:
             raise ErrorEtapa("El fotograma %s necesita al menos dos puntos." % item.get("fotograma"))
-        salida.append({"fotograma": int(item["fotograma"]), "puntos": puntos})
+        salida.append(
+            {
+                "fotograma": int(item["fotograma"]),
+                "puntos": puntos,
+                "trazos": trazos,
+                "curva": item.get("curva"),
+                "color": item.get("color"),
+                "presion": item.get("presion"),
+            }
+        )
     return salida
 
 
@@ -328,7 +359,9 @@ def _aplicar(etapa, pedido, cliente, info, plan, nombre, fps, fotogramas, smears
     _asegurar_capa(ciclo, cliente, etapa, info, nombre, operaciones)
     pintados = []
     for frame in fotogramas:
-        if frame.get("puntos"):
+        if frame.get("trazos"):
+            _pintar_lote_en(ciclo, cliente, etapa, plan, nombre, frame, pedido, operaciones)
+        elif frame.get("puntos"):
             _pintar_en(ciclo, cliente, etapa, plan, nombre, frame["fotograma"], frame["puntos"], pedido, info, operaciones, insertar=True)
         else:
             ciclo._paso(
@@ -394,6 +427,28 @@ def _copiar(ciclo, cliente, etapa, nombre, fotograma, operaciones):
         {"accion": "copiar", "fotograma": int(fotograma), "capa": nombre},
     )
     operaciones.append("animacion.clave")
+
+
+def _pintar_lote_en(ciclo, cliente, etapa, plan, nombre, frame, pedido, operaciones):
+    ciclo._paso(
+        cliente,
+        etapa,
+        "animacion.clave",
+        {"accion": "insertar", "fotograma": int(frame["fotograma"]), "capa": nombre},
+    )
+    operaciones.append("animacion.clave")
+    ciclo._paso(cliente, etapa, "animacion.fotograma", {"fotograma": int(frame["fotograma"])})
+    operaciones.append("animacion.fotograma")
+    local = dict(pedido)
+    local["trazos"] = frame["trazos"]
+    if frame.get("curva") is not None:
+        local["curva"] = frame["curva"]
+    if frame.get("color") is not None:
+        local["color"] = frame["color"]
+    if frame.get("presion") is not None:
+        local["presion"] = frame["presion"]
+    ciclo._pintar_lote(cliente, etapa, plan, local, nombre, plan.get("preset_usado"))
+    operaciones.append("trazo.lote")
 
 
 def _pintar_en(ciclo, cliente, etapa, plan, nombre, fotograma, puntos, pedido, info, operaciones, insertar):

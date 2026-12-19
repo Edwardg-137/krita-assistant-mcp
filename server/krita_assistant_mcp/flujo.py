@@ -5,7 +5,7 @@ from pathlib import Path
 from krita_assistant_mcp.diseno import ErrorDiseno, leer, registrar_accion
 from krita_assistant_mcp.puente import ErrorKrita
 from krita_assistant_mcp.respaldos import ErrorRespaldo, respaldar_si_aplica
-from krita_assistant_mcp.rutas import dentro_del_workspace, workspace_actual
+from krita_assistant_mcp.rutas import dentro_del_workspace, workspace_actual, workspace_del_documento
 from krita_assistant_plugin.catalogo import requiere_respaldo, valida_referencias
 from krita_assistant_plugin.pinceles import resolver_rol
 from krita_assistant_plugin.referencias import ErrorReferencia, validar_exportacion
@@ -90,6 +90,7 @@ def ejecutar(metodo, params=None, *, escritura=None, cliente=None, workspace=Non
     workspace = workspace or workspace_actual()
     necesita_documento = escritura or valida_referencias(metodo) or bool(params.get("rol"))
     info = _propiedades(cliente) if necesita_documento and metodo != "documento.propiedades" else None
+    workspace = workspace_del_documento(workspace, info=info)
     respaldo = None
     if escritura:
         respaldo = respaldar_si_aplica(info, workspace, momento)

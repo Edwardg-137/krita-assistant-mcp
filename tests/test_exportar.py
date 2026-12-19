@@ -144,6 +144,7 @@ def test_exportar_animacion_arma_secuencia_spritesheet_y_el_comando_de_video(tmp
         workspace=tmp_path,
         correr_ffmpeg=correr,
         descubrir=lambda: {"ejecutable": r"C:\Program Files\Krita (x64)\bin\ffmpeg.exe", "origen": "krita"},
+        listar_encoders_fn=lambda _exe: " V....D libx264             libx264 H.264",
     )
     assert resultado["formatos"] == ["secuencia", "spritesheet", "mp4"]
     assert resultado["modifico_documento"] is False

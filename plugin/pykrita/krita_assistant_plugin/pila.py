@@ -8,9 +8,19 @@ class PilaIA:
     def __init__(self):
         self._ops = []
 
-    def anotar(self, doc_id, antes, despues, descripcion):
-        """Registra un paso de IA si Krita añadió historial nativo. Devuelve esos pasos."""
-        pasos = pasos_registrados(antes, despues)
+    def anotar(self, doc_id, antes, despues, descripcion, pasos_emitidos=None):
+        """Registra un paso de IA si Krita añadió historial nativo. Devuelve esos pasos.
+
+        `pasos_emitidos` es cuántos undo creó este comando (un paintLine por tramo).
+        Si el docker de historial crece de más, no se deshacen trazos anteriores.
+        """
+        contados = pasos_registrados(antes, despues)
+        if pasos_emitidos is None:
+            pasos = contados
+        elif contados <= 0:
+            pasos = 0
+        else:
+            pasos = min(int(pasos_emitidos), contados)
         if pasos <= 0:
             return 0
         self._ops.append(
@@ -18,6 +28,7 @@ class PilaIA:
                 "doc": doc_id,
                 "pasos": pasos,
                 "cola": cola(despues),
+                "indice": None if despues is None else despues[0],
                 "descripcion": descripcion,
             }
         )
@@ -38,7 +49,7 @@ class PilaIA:
         if indice is None:
             return None
         op = self._ops[indice]
-        if not puede_deshacer(op["cola"], estado_actual):
+        if not puede_deshacer(op["cola"], estado_actual, op.get("indice")):
             raise ErrorPuente(
                 "El documento cambió en Krita después del último paso de la IA. "
                 "No se deshace para no pisar ese trabajo."

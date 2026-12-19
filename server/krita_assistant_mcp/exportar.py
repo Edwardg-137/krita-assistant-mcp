@@ -8,6 +8,7 @@ import base64
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 from io import BytesIO
@@ -29,6 +30,7 @@ class ErrorExportar(ValueError):
 
 
 _VIDEO = {"mp4", "webm", "gif"}
+_ENCODERS_MP4 = ("libx264", "libopenh264", "mpeg4")
 
 
 def ensamblar_spritesheet(rutas, destino_png, destino_json, *, columnas=None, filas=None, fps=None):
@@ -81,6 +83,12 @@ def rutas_krita():
     programas86 = os.environ.get("ProgramFiles(x86)")
     if programas86:
         candidatos.append(Path(programas86) / "Steam" / "steamapps" / "common" / "Krita" / "bin" / "ffmpeg.exe")
+    # Esta máquina tiene Krita en F:. También vale el ffmpeg que va junto a krita.exe.
+    candidatos.append(Path(r"F:\Program Files\Krita (x64)\bin\ffmpeg.exe"))
+    candidatos.append(Path(r"F:\Program Files\Krita\bin\ffmpeg.exe"))
+    krita = shutil.which("krita")
+    if krita:
+        candidatos.append(Path(krita).resolve().parent / "ffmpeg.exe")
     return candidatos
 
 
@@ -105,13 +113,49 @@ def descubrir_ffmpeg(entorno=None, cuales=None, rutas=None):
     if hallado:
         return {"ejecutable": hallado, "origen": "path"}
     raise ErrorExportar(
-        "No encontré ffmpeg. Busqué KRITA_FFMPEG_PATH, el ffmpeg.exe de Krita 5.2+ "
-        "(Program Files\\Krita (x64)\\bin y la carpeta de Krita en Steam) y el PATH. "
+        "No encontré ffmpeg. Busqué KRITA_FFMPEG_PATH, el ffmpeg.exe de Krita "
+        "(Program Files, F:\\Program Files\\Krita (x64)\\bin, la carpeta de krita.exe y Steam) y el PATH. "
         "Sin eso no puedo generar el video."
     )
 
 
-def comando_video(ejecutable, patron, salida, formato, fps, inicio=0):
+def elegir_encoder(listado, formato="mp4"):
+    """Primer encoder usable. Vacío significa que no se pudo preguntar y se deja libx264."""
+    if str(formato).lower() != "mp4":
+        return None
+    texto = str(listado or "")
+    if not texto.strip():
+        return "libx264"
+    for nombre in _ENCODERS_MP4:
+        if re.search(r"(^|[^a-z0-9_])%s([^a-z0-9_]|$)" % re.escape(nombre), texto, re.I):
+            return nombre
+    raise ErrorExportar(
+        "ffmpeg no tiene un encoder de MP4 usable. Probé libx264, libopenh264 y mpeg4."
+    )
+
+
+def listar_encoders(ejecutable, correr=None):
+    """Salida de `ffmpeg -encoders`. OSError si el ejecutable no arranca."""
+    argv = [str(ejecutable), "-hide_banner", "-encoders"]
+    if correr is not None:
+        completado = correr(argv)
+        if isinstance(completado, str):
+            return completado
+        texto = completado.get("texto") or ""
+        if completado.get("codigo") not in (0, None) and not texto.strip():
+            raise OSError("ffmpeg -encoders falló")
+        return texto
+    try:
+        completado = subprocess.run(argv, check=False, capture_output=True)
+    except OSError:
+        raise
+    texto = ((completado.stdout or b"") + b"\n" + (completado.stderr or b"")).decode("utf-8", "replace")
+    if completado.returncode != 0 and not texto.strip():
+        raise OSError("ffmpeg -encoders falló")
+    return texto
+
+
+def comando_video(ejecutable, patron, salida, formato, fps, inicio=0, encoder=None):
     """Arma el argv. No lo ejecuta."""
     formato = str(formato or "mp4").lower().lstrip(".")
     if formato not in _VIDEO:
@@ -129,7 +173,10 @@ def comando_video(ejecutable, patron, salida, formato, fps, inicio=0):
         str(patron),
     ]
     if formato == "mp4":
-        comando += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+        codec = encoder or "libx264"
+        if codec not in _ENCODERS_MP4:
+            raise ErrorExportar("Encoder de MP4 desconocido: %s." % codec)
+        comando += ["-c:v", codec, "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
     elif formato == "webm":
         comando += ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p"]
     elif formato == "gif":
@@ -156,6 +203,7 @@ def exportar_documento(
     momento=None,
     correr_ffmpeg=None,
     descubrir=None,
+    listar_encoders_fn=None,
     _desde_animar=False,
 ):
     if not _desde_animar:
@@ -166,7 +214,9 @@ def exportar_documento(
 
     if cliente is None:
         cliente = ciclo._cliente_defecto()
-    workspace = workspace or __import__("krita_assistant_mcp.rutas", fromlist=["workspace_actual"]).workspace_actual()
+    from krita_assistant_mcp.rutas import workspace_actual, workspace_del_documento
+
+    workspace = workspace_del_documento(workspace or workspace_actual(), ruta)
     info = ciclo._propiedades(cliente, _etapa_exportar())
     if not info:
         raise ErrorExportar("No hay un documento abierto para exportar.")
@@ -211,7 +261,22 @@ def exportar_documento(
         destino = carpeta_salida / ("video." + formato)
         _rechazar_kra(destino, info)
         patron = str(carpeta_salida / "cuadro_%04d.png")
-        argv = comando_video(ffmpeg["ejecutable"], patron, destino, formato, fps_resuelto, inicio=numeros[0])
+        encoder = None
+        if formato == "mp4":
+            try:
+                texto_encoders = (listar_encoders_fn or listar_encoders)(ffmpeg["ejecutable"])
+                encoder = elegir_encoder(texto_encoders, "mp4")
+            except OSError:
+                encoder = "libx264"
+        argv = comando_video(
+            ffmpeg["ejecutable"],
+            patron,
+            destino,
+            formato,
+            fps_resuelto,
+            inicio=numeros[0],
+            encoder=encoder,
+        )
         (correr_ffmpeg or _correr_ffmpeg)(argv)
         videos.append({"formato": formato, "archivo": str(destino), "comando": argv, "ffmpeg": ffmpeg})
     if "png" in pedidos or "jpg" in pedidos:

@@ -6,7 +6,9 @@ completo). Al terminar cada etapa queda en `esperando_aprobacion`. Hasta que
 y las herramientas con las que esa etapa escribiría.
 """
 
+import json
 import secrets
+from pathlib import Path
 
 from krita_assistant_mcp.etapas import (
     FLUJO_ANIMACION,
@@ -34,6 +36,7 @@ class _Sesion:
         self.token = None
         self.usados = set()
         self.ultimo = None
+        self.archivo = None
 
     def etapa_actual(self):
         return self.etapas[self.indice]
@@ -55,6 +58,17 @@ class _Sesion:
             "indicacion": self.indicacion,
         }
 
+    def a_disco(self):
+        return {
+            "id": self.id,
+            "etapas": list(self.etapas),
+            "indicacion": self.indicacion,
+            "indice": self.indice,
+            "estado": self.estado,
+            "token": self.token,
+            "usados": sorted(self.usados),
+        }
+
 
 def reiniciar_animar():
     """Deja el proceso sin sesión. Las pruebas lo usan para no filtrar estado."""
@@ -64,6 +78,50 @@ def reiniciar_animar():
 
 def sesion_actual():
     return _SESION
+
+
+def _path_sesion(ruta, workspace):
+    if ruta:
+        path = Path(ruta)
+        if not path.is_absolute() and workspace is not None:
+            path = Path(workspace) / path
+        path = path.resolve()
+        nombre = path.name[: -len(".design.md")] if path.name.endswith(".design.md") else path.stem
+        return path.parent / ("%s.animar.json" % nombre)
+    if workspace is not None:
+        return Path(workspace) / "sesion.animar.json"
+    return None
+
+
+def _guardar_sesion(sesion):
+    if sesion is None or sesion.archivo is None:
+        return
+    destino = Path(sesion.archivo)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(json.dumps(sesion.a_disco(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _cargar_si_hay(ruta, workspace):
+    global _SESION
+    destino = _path_sesion(ruta, workspace)
+    if destino is None or not destino.is_file():
+        return
+    try:
+        datos = json.loads(destino.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(datos, dict) or not datos.get("etapas"):
+        return
+    sesion = _Sesion(datos["etapas"], datos.get("indicacion"))
+    sesion.id = datos.get("id") or sesion.id
+    sesion.indice = int(datos.get("indice") or 0)
+    sesion.estado = datos.get("estado") or "esperando_aprobacion"
+    sesion.token = datos.get("token")
+    sesion.usados = set(datos.get("usados") or [])
+    sesion.archivo = destino
+    if sesion.indice < 0 or sesion.indice >= len(sesion.etapas):
+        return
+    _SESION = sesion
 
 
 def normalizar_flujo(etapas, completo):
@@ -84,6 +142,8 @@ def normalizar_flujo(etapas, completo):
 
 def animar_iniciar(etapas=None, completo=False, *, cliente=None, workspace=None, momento=None, **pedido):
     global _SESION
+    if _SESION is None:
+        _cargar_si_hay(pedido.get("ruta"), workspace)
     if _SESION is not None and _SESION.estado in {"en_curso", "esperando_aprobacion"}:
         raise ErrorAnimar(
             "Ya hay una sesión /animar en %s. Aprueba con animar_avanzar o ciérrala con animar_cancelar."
@@ -91,6 +151,7 @@ def animar_iniciar(etapas=None, completo=False, *, cliente=None, workspace=None,
         )
     nombres = normalizar_flujo(etapas, completo)
     sesion = _Sesion(nombres, pedido.get("indicacion"))
+    sesion.archivo = _path_sesion(pedido.get("ruta"), workspace)
     _SESION = sesion
     try:
         return _ejecutar_actual(sesion, pedido, cliente, workspace, momento)
@@ -101,12 +162,15 @@ def animar_iniciar(etapas=None, completo=False, *, cliente=None, workspace=None,
 
 
 def animar_avanzar(approval_token=None, *, cliente=None, workspace=None, momento=None, **pedido):
+    if _SESION is None:
+        _cargar_si_hay(pedido.get("ruta"), workspace)
     sesion = _exigir_sesion()
     _consumir_si_valido(sesion, approval_token)
     if sesion.siguiente() is None:
         sesion.usados.add(approval_token)
         sesion.token = None
         sesion.estado = "completada"
+        _guardar_sesion(sesion)
         return {
             **sesion.resumen(),
             "cerrada": True,
@@ -120,10 +184,13 @@ def animar_avanzar(approval_token=None, *, cliente=None, workspace=None, momento
     except Exception:
         sesion.indice -= 1
         sesion.estado = "esperando_aprobacion"
+        _guardar_sesion(sesion)
         raise
 
 
-def animar_estado():
+def animar_estado(ruta=None, workspace=None):
+    if _SESION is None:
+        _cargar_si_hay(ruta, workspace)
     if _SESION is None:
         return {"estado": "sin_sesion", "approval_token": None}
     return _SESION.resumen()
@@ -137,6 +204,7 @@ def animar_cancelar():
         sesion.usados.add(sesion.token)
     sesion.token = None
     sesion.estado = "cancelada"
+    _guardar_sesion(sesion)
     return {"sesion": sesion.id, "estado": "cancelada", "approval_token": None}
 
 
@@ -210,6 +278,9 @@ def _ejecutar_actual(sesion, pedido, cliente, workspace, momento, token_previo=N
     sesion.token = secrets.token_urlsafe(18)
     sesion.estado = "esperando_aprobacion"
     sesion.ultimo = resultado if isinstance(resultado, dict) else {"resultado": resultado}
+    if sesion.archivo is None:
+        sesion.archivo = _path_sesion(pedido.get("ruta"), workspace)
+    _guardar_sesion(sesion)
     captura = None
     if isinstance(resultado, dict):
         captura = resultado.get("captura_despues") or resultado.get("capturas") or resultado.get("captura_antes")

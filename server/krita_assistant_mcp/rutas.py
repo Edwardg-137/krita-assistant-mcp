@@ -16,6 +16,21 @@ def dentro_del_workspace(ruta: Path, workspace: Path | None = None) -> bool:
     return True
 
 
+def workspace_del_documento(workspace: Path | None = None, ruta=None, info=None) -> Path:
+    """Carpeta del .design.md o del .kra cuando el cwd del servidor es otro sitio."""
+    base = (workspace or workspace_actual()).resolve()
+    if ruta:
+        candidato = Path(ruta)
+        if candidato.is_absolute() and not dentro_del_workspace(candidato, base):
+            return candidato.resolve().parent
+    archivo = (info or {}).get("archivo") if isinstance(info, dict) else None
+    if archivo:
+        kra = Path(archivo)
+        if kra.is_absolute() and kra.suffix.lower() == ".kra" and not dentro_del_workspace(kra, base):
+            return kra.resolve().parent
+    return base
+
+
 def resolver_en_workspace(ruta, workspace: Path | None = None) -> Path:
     """Ruta absoluta dentro del workspace. Rechaza las que se salen."""
     base = (workspace or workspace_actual()).resolve()
