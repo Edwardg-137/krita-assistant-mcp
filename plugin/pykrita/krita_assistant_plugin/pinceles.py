@@ -10,15 +10,15 @@ acepta las dos formas y devuelve el nombre que está instalado.
 
 import unicodedata
 
-RESPALDO = "b)_Basic-1"
+RESPALDO = "b) Basic-1"
 
 ROLES = {
-    "boceto": ["c)_Pencil-2", "c)_Pencil-1_Hard", RESPALDO],
-    "tinta": ["d)_Ink-3_Gpen", "d)_Ink-2_Fineliner", RESPALDO],
+    "boceto": ["c) Pencil-2", "c) Pencil-1 Hard", RESPALDO],
+    "tinta": ["d) Ink-3 Gpen", "d) Ink-2 Fineliner", RESPALDO],
     "relleno": [RESPALDO],
-    "sombra": ["b)_Airbrush_Soft", "b)_Basic-5_Size_Opacity", RESPALDO],
-    "detalle": ["b)_Basic-5_Size_Opacity", RESPALDO],
-    "borrador": ["a)_Eraser_Circle", "a)_Eraser_Soft", RESPALDO],
+    "sombra": ["b) Airbrush Soft", "b) Basic-5 Size Opacity", RESPALDO],
+    "detalle": ["b) Basic-5 Size Opacity", RESPALDO],
+    "borrador": ["a) Eraser Circle", "a) Eraser Soft", RESPALDO],
 }
 
 # Nombres que pide el prompt. Apuntan al rol canónico de ROLES.
@@ -114,7 +114,7 @@ def resolver_rol(rol, disponibles, preset_pedido=None):
     """Elige un preset por nombre, tolerando espacios y guiones bajos.
 
     Prioridad: el preset pedido (prompt o `.design.md`) si está instalado;
-    si no, la lista ordenada del rol; al final `b)_Basic-1` en cualquiera
+    si no, la lista ordenada del rol; al final `b) Basic-1` en cualquiera
     de sus formas. Un pedido que no está instalado no se resuelve por
     coincidencia parcial: se sigue con la lista del rol.
     """

@@ -41,3 +41,27 @@ def resolver_en_workspace(ruta, workspace: Path | None = None) -> Path:
     if not dentro_del_workspace(candidato, base):
         raise ValueError("La ruta tiene que estar dentro de la carpeta de trabajo.")
     return candidato
+
+
+def resolver_carpeta_salida(carpeta, workspace=None, info=None, defecto="exportaciones") -> Path:
+    """Carpeta de exportación. Lo relativo cae junto al .kra, o en el workspace."""
+    base = workspace_del_documento(workspace, info=info)
+    texto = str(carpeta or defecto).strip() or defecto
+    candidato = Path(texto)
+    if not candidato.is_absolute():
+        archivo = (info or {}).get("archivo") if isinstance(info, dict) else None
+        if archivo:
+            candidato = Path(archivo).resolve().parent / candidato
+        else:
+            candidato = base / candidato
+    candidato = candidato.resolve()
+    if dentro_del_workspace(candidato, base):
+        return candidato
+    archivo = (info or {}).get("archivo") if isinstance(info, dict) else None
+    if archivo:
+        try:
+            candidato.relative_to(Path(archivo).resolve().parent)
+            return candidato
+        except (ValueError, OSError):
+            pass
+    raise ValueError("La ruta tiene que estar dentro de la carpeta de trabajo.")

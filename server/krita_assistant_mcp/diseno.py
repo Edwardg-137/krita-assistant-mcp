@@ -26,12 +26,12 @@ PROSA = {
     "Identidad y sujeto",
 }
 PINCELES_INICIALES = {
-    "boceto": "c)_Pencil-2",
-    "tinta": "d)_Ink-3_Gpen",
-    "relleno": "b)_Basic-1",
-    "sombra": "b)_Airbrush_Soft",
-    "detalle": "b)_Basic-5_Size_Opacity",
-    "borrador": "a)_Eraser_Circle",
+    "boceto": "c) Pencil-2",
+    "tinta": "d) Ink-3 Gpen",
+    "relleno": "b) Basic-1",
+    "sombra": "b) Airbrush Soft",
+    "detalle": "b) Basic-5 Size Opacity",
+    "borrador": "a) Eraser Circle",
 }
 
 

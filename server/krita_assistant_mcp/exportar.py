@@ -16,7 +16,7 @@ from pathlib import Path
 
 from krita_assistant_mcp.diseno import registrar_accion
 from krita_assistant_mcp.etapas import modo_de
-from krita_assistant_mcp.rutas import resolver_en_workspace
+from krita_assistant_mcp.rutas import resolver_carpeta_salida
 from krita_assistant_plugin.referencias import ErrorReferencia, clasificar_para_render, validar_exportacion
 
 try:
@@ -383,9 +383,12 @@ def _formatos(formatos, modo):
 
 
 def _carpeta(nombre, carpeta, info, workspace):
-    base = Path(carpeta) if carpeta else Path("exportaciones")
+    try:
+        base = resolver_carpeta_salida(carpeta, workspace, info, defecto="exportaciones")
+    except ValueError as exc:
+        raise ErrorExportar(str(exc)) from exc
     pieza = nombre or _tallo(info)
-    destino = resolver_en_workspace(base / pieza, workspace)
+    destino = (base / pieza).resolve()
     if destino.suffix.lower() in {".kra", ".krz"}:
         raise ErrorExportar("La exportación no sobrescribe el .kra.")
     destino.mkdir(parents=True, exist_ok=True)

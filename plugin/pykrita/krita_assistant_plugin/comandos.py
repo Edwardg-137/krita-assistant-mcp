@@ -28,6 +28,8 @@ from .documento_info import datos_tiempo
 from .errores import ErrorPuente
 from .history import registrar
 from .pinceles import buscar_preset, PresetAmbiguo, PresetAusente
+from .rutas_export import carpeta_exportacion
+from .svg_lienzo import ajustar_svg_a_lienzo
 from .ops import (
     _ARGB,
     _apagar_vista_instantanea,
@@ -367,12 +369,7 @@ def _svg_seguro(svg):
 
 
 def _envolver_svg(doc, svg):
-    if re.search(r"<svg[\s>]", svg):
-        return svg
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">%s</svg>'
-        % (doc.width(), doc.height(), doc.width(), doc.height(), svg)
-    )
+    return ajustar_svg_a_lienzo(svg, doc.width(), doc.height(), doc.xRes())
 
 
 def _capa_vector(doc, ref, crear_nombre=None):
@@ -1502,8 +1499,11 @@ def capas_exportar(params):
 
     doc = _documento()
     validar_exportacion(_arbol(doc))
-    carpeta = Path(params.get("carpeta") or "capas")
-    carpeta.mkdir(parents=True, exist_ok=True)
+    carpeta = carpeta_exportacion(params.get("carpeta"), doc.fileName(), "capas")
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ErrorPuente("No pude crear la carpeta de exportación %s: %s" % (carpeta, exc)) from exc
     esperar_lienzo_libre(doc)
     manifiesto = []
     for nodo in _caminar(doc.rootNode()):
@@ -1587,8 +1587,11 @@ def hoja_cortar(params):
     celdas = tile_grid(doc.width(), doc.height(), ancho_losa, alto_losa, int(params.get("margen") or 0), int(params.get("espacio") or 0))
     if not celdas:
         raise ErrorPuente("No cabe ninguna loseta entera en el lienzo.")
-    carpeta = Path(params.get("carpeta") or "losetas")
-    carpeta.mkdir(parents=True, exist_ok=True)
+    carpeta = carpeta_exportacion(params.get("carpeta"), doc.fileName(), "losetas")
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ErrorPuente("No pude crear la carpeta de losetas %s: %s" % (carpeta, exc)) from exc
     nodo = _encontrar(doc, params["capa"]) if params.get("capa") else None
     esperar_lienzo_libre(doc)
     guardadas = []

@@ -6,7 +6,7 @@ El modelo propone trazos, capas y fotogramas editables dentro de Krita. Quien di
 
 ## Qué es
 
-- Un servidor MCP en Python. Habla por `stdio` con Cursor (Grok Build) u otro cliente MCP.
+- Un servidor MCP en Python. Habla por `stdio` con Cursor (Grok Build), Codex CLI u otro cliente MCP.
 - Un complemento de Krita que ejecuta esas órdenes sobre el documento abierto: capas, pinceles, trazos, selección, filtros, SVG y línea de tiempo.
 - Un archivo hermano `<trabajo>.design.md` para que el siguiente paso respete el estilo, la paleta y las decisiones ya tomadas.
 - Trazos del motor de pinceles de Krita. `paintPath` deja el trazo en un solo paso de historial. `paintLine` lleva presión y el servidor lo deshace de un golpe.
@@ -23,7 +23,7 @@ El modelo propone trazos, capas y fotogramas editables dentro de Krita. Quien di
 - Windows 11.
 - Krita 5.3.4 (el complemento apunta a Krita 5.3 o posterior).
 - Python 3.10 o posterior **del sistema**, para el servidor. Krita usa el Python que trae consigo; no instales el SDK de MCP dentro de Krita.
-- Cursor con Grok Build, u otro cliente MCP que hable `stdio`.
+- Cursor con Grok Build, Codex CLI, u otro cliente MCP que hable `stdio`.
 
 La guía paso a paso está en [`docs/instalacion.md`](docs/instalacion.md).
 
@@ -43,7 +43,7 @@ El complemento escucha solo en `127.0.0.1`. Cada petición lleva un token secret
 
 ## Los 15 comandos
 
-En Cursor se invocan como `/idea`, `/boceto` y el resto igual. La referencia de capas, trazos, presión y exportación está en [`docs/comandos.md`](docs/comandos.md).
+En Cursor se invocan como `/idea`, `/boceto` y el resto igual. En Codex CLI son Agent Skills: `$idea`, `$boceto`, o `/skills`. La referencia de capas, trazos, presión y exportación está en [`docs/comandos.md`](docs/comandos.md).
 
 | Comando | Qué hace |
 | :--- | :--- |
@@ -96,6 +96,33 @@ En `%USERPROFILE%\.cursor\mcp.json`:
 ```
 
 Abre Krita y un documento antes que el chat, para que el token ya exista. Sustituye la ruta por la tuya. En JSON cada barra invertida va duplicada.
+
+### Codex CLI
+
+Codex CLI lee `%USERPROFILE%\.codex\config.toml` y las skills de `%USERPROFILE%\.agents\skills\`. Conserva el resto de servidores que ya tengas. Añade o actualiza solo este bloque:
+
+```toml
+[mcp_servers.krita-assistant]
+command = 'C:\krita-assistant-mcp\.venv\Scripts\python.exe'
+args = ['-m', 'krita_assistant_mcp']
+tool_timeout_sec = 180
+startup_timeout_sec = 30
+instructions = "Asistente de Krita. Usa etapa_ejecutar para idea, boceto, huesos, volumenes, lineart, color, sombras, detalles, poses-clave, transicion, timing, limpieza y revisar. exportar_ejecutar exporta. animar_iniciar abre /animar y animar_avanzar exige el approval_token. No generes imágenes."
+
+[mcp_servers.krita-assistant.env]
+KRITA_MCP_HOST = '127.0.0.1'
+KRITA_MCP_PORT = '47321'
+```
+
+`tool_timeout_sec = 180` evita que un trazo largo, un spritesheet o ffmpeg corten a los 60 s. El `inputSchema` de cada herramienta queda por debajo de 5 000 bytes UTF-8, el tope por defecto de Codex CLI.
+
+Instala las 15 skills (también quedan en el repo, en `.agents/skills/`):
+
+```powershell
+.\.venv\Scripts\python.exe -m krita_assistant_mcp.instalar_codex
+```
+
+Tras `pip install -e .` el mismo paso es `krita-assistant-instalar-codex`. Comprueba con `codex mcp list`. En el chat, `/skills` o `$boceto`.
 
 | Variable | Defecto | Uso |
 | :--- | :--- | :--- |

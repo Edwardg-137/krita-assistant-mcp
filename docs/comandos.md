@@ -1,6 +1,6 @@
 # Los 15 comandos
 
-Cada comando es un prompt MCP. El nombre en Cursor es `/idea`, `/boceto`, y así con los quince. El prompt inyecta las reglas de la etapa. Quien ejecuta el cambio en Krita es una herramienta del servidor, no el texto solo.
+Cada comando es un prompt MCP. El nombre en Cursor es `/idea`, `/boceto`, y así con los quince. En Codex CLI el mismo flujo es una Agent Skill (`$idea`, `$boceto`). El prompt o la skill inyectan las reglas de la etapa. Quien ejecuta el cambio en Krita es una herramienta del servidor, no el texto solo.
 
 Reglas comunes:
 

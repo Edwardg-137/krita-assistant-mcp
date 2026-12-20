@@ -1,7 +1,7 @@
 [project]
 name = "krita-assistant-mcp"
 version = "1.0.0"
-description = "Servidor MCP para asistir el dibujo y la animación cuadro a cuadro en Krita desde Cursor (Grok Build)."
+description = "Servidor MCP para asistir el dibujo y la animación cuadro a cuadro en Krita desde Cursor (Grok Build) y Codex CLI."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -16,6 +16,7 @@ dependencies = [
 [project.scripts]
 krita-assistant-mcp = "krita_assistant_mcp.servidor:main"
 krita-assistant-probar = "krita_assistant_mcp.pruebas_manuales:main"
+krita-assistant-instalar-codex = "krita_assistant_mcp.instalar_codex:main"
 
 [build-system]
 requires = ["setuptools>=68"]

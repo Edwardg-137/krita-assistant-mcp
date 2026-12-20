@@ -58,6 +58,32 @@ Sustituye `C:\\ruta\\krita-assistant-mcp` por la ruta real. En JSON cada barra i
 
 Reinicia Cursor o recarga los servidores MCP. `krita-assistant` debe aparecer con `krita_ping` y con los quince prompts: `idea`, `boceto`, `huesos`, `volumenes`, `lineart`, `color`, `sombras`, `detalles`, `poses-clave`, `transicion`, `timing`, `limpieza`, `exportar`, `revisar` y `animar`.
 
+## 3b. Codex CLI
+
+Codex CLI 0.179+ usa Agent Skills, no Custom Prompts. Edita `%USERPROFILE%\.codex\config.toml` sin borrar los otros `[mcp_servers.*]`:
+
+```toml
+[mcp_servers.krita-assistant]
+command = 'C:\ruta\krita-assistant-mcp\.venv\Scripts\python.exe'
+args = ['-m', 'krita_assistant_mcp']
+tool_timeout_sec = 180
+startup_timeout_sec = 30
+instructions = "Asistente de Krita. Usa etapa_ejecutar para las etapas de dibujo y revisar. exportar_ejecutar exporta. animar_iniciar y animar_avanzar respetan el approval_token. No generes imágenes."
+
+[mcp_servers.krita-assistant.env]
+KRITA_MCP_HOST = '127.0.0.1'
+KRITA_MCP_PORT = '47321'
+```
+
+Luego:
+
+```powershell
+.\.venv\Scripts\python.exe -m krita_assistant_mcp.instalar_codex
+codex mcp list
+```
+
+Las skills quedan en `%USERPROFILE%\.agents\skills\idea\SKILL.md` y las catorce restantes. En Codex: `/skills` o `$idea`.
+
 Orden de la primera sesión: abre Krita y un documento, y después el chat de Cursor. Así el token ya existe cuando arranca el servidor.
 
 ### Puerto y token
@@ -80,7 +106,7 @@ Con un documento abierto, en el chat:
 
 1. Pide `krita_ping`. La respuesta incluye la versión de Krita (5.3.x) y el nombre del documento.
 2. Pide `krita_capturar_lienzo`. El modelo recibe un PNG del lienzo.
-3. Pide pintar un trazo en la capa `Boceto`, por ejemplo de `(120, 160)` a `(640, 420)`. En Krita aparece una capa raster y una línea hecha con el pincel (por defecto `c)_Pencil-2`, o `b)_Basic-1` si ese preset no está). Un `Ctrl+Z` quita el último paso nativo. `krita_deshacer` revierte juntos todos los pasos nativos de esa llamada.
+3. Pide pintar un trazo en la capa `Boceto`, por ejemplo de `(120, 160)` a `(640, 420)`. En Krita aparece una capa raster y una línea hecha con el pincel (por defecto `c) Pencil-2`, o `b) Basic-1` si ese preset no está). Un `Ctrl+Z` quita el último paso nativo. `krita_deshacer` revierte juntos todos los pasos nativos de esa llamada.
 4. Dibuja algo a mano y luego pide `krita_deshacer`. Debe negarse, para no borrar ese trazo.
 5. Escribe `/boceto` (o elige el prompt en la lista de prompts MCP). El modelo debe capturar, pintar y volver a capturar. Los otros catorce prompts siguen el mismo camino: el texto le dice qué etapa es y la herramienta `etapa_ejecutar` hace el trabajo. `/animar` usa `animar_iniciar` y `/exportar` usa `exportar_ejecutar`.
 

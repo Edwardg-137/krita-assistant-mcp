@@ -27,7 +27,7 @@ from .errores import ErrorPuente
 from .history import PILA
 from .pinceles import PresetAmbiguo, PresetAusente, buscar_preset
 from .validacion import validar_captura, validar_trazo
-PRESETS_BOCETO = ("c)_Pencil-2", "c)_Pencil-1_Hard", "b)_Basic-1")
+PRESETS_BOCETO = ("c) Pencil-2", "c)_Pencil-2", "c) Pencil-1 Hard", "c)_Pencil-1_Hard", "b) Basic-1", "b)_Basic-1")
 
 
 def _enum(owner, grupo, miembro):
@@ -260,8 +260,11 @@ def _preset(nombre):
             raise ErrorPuente(str(exc)) from exc
         return presets[vivo], vivo
     for candidato in PRESETS_BOCETO:
-        if candidato in presets:
-            return presets[candidato], candidato
+        try:
+            vivo = buscar_preset(candidato, list(presets.keys()))
+        except (PresetAusente, PresetAmbiguo):
+            continue
+        return presets[vivo], vivo
     return None, None
 
 

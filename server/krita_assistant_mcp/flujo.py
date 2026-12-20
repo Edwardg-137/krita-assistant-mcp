@@ -5,8 +5,13 @@ from pathlib import Path
 from krita_assistant_mcp.diseno import ErrorDiseno, leer, registrar_accion
 from krita_assistant_mcp.puente import ErrorKrita
 from krita_assistant_mcp.respaldos import ErrorRespaldo, respaldar_si_aplica
-from krita_assistant_mcp.rutas import dentro_del_workspace, workspace_actual, workspace_del_documento
-from krita_assistant_plugin.catalogo import requiere_respaldo, valida_referencias
+from krita_assistant_mcp.rutas import (
+    dentro_del_workspace,
+    resolver_carpeta_salida,
+    workspace_actual,
+    workspace_del_documento,
+)
+from krita_assistant_plugin.catalogo import EXPORTACIONES, requiere_respaldo, valida_referencias
 from krita_assistant_plugin.pinceles import resolver_rol
 from krita_assistant_plugin.referencias import ErrorReferencia, validar_exportacion
 
@@ -101,6 +106,11 @@ def ejecutar(metodo, params=None, *, escritura=None, cliente=None, workspace=Non
         params["preset"] = resolver_rol(params["rol"], presets, preset_pedido=_preset_diseno(info, params["rol"], workspace))
     if params.get("preset"):
         params.pop("rol", None)
+    if metodo in EXPORTACIONES:
+        defecto = "capas" if metodo == "capas.exportar" else "losetas"
+        params["carpeta"] = str(
+            resolver_carpeta_salida(params.get("carpeta"), workspace, info, defecto=defecto)
+        )
     resultado = cliente.llamar(metodo, params)
     if escritura:
         if respaldo is not None and isinstance(resultado, dict):

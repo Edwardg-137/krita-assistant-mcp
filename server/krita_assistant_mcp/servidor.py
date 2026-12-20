@@ -202,11 +202,13 @@ def krita_deshacer() -> str:
     return str(resultado.get("mensaje") or "Se deshizo el último paso.")
 
 
+from krita_assistant_mcp.esquemas import aplicar_esquemas_gpt
 from krita_assistant_mcp.etapas import registrar_prompts
 from krita_assistant_mcp.herramientas import registrar_herramientas
 
 registrar_herramientas(mcp)
 registrar_prompts(mcp)
+aplicar_esquemas_gpt(mcp)
 
 
 def main() -> None:

@@ -40,16 +40,16 @@ La carpeta `.krita-backups/` está en `.gitignore`. No forma parte del repositor
 
 Los comandos piden un **rol** (`boceto`, `tinta`, `relleno`, `sombra`, `detalle`, `borrador`), nunca un fragmento de nombre. Un texto como `Basic-5` coincide con varios presets del paquete base y se rechaza.
 
-Al conectar, el servidor pide `pincel.listar` y recorre, en este orden, los nombres exactos. El último de cada lista es el respaldo `b)_Basic-1`, por si el paquete por defecto está desactivado:
+Al conectar, el servidor pide `pincel.listar` y recorre, en este orden, los nombres de Krita 5.3.5 (con espacios). El último de cada lista es el respaldo `b) Basic-1`, por si el paquete por defecto está desactivado. Un `.design.md` antiguo con `c)_Pencil-2` sigue resolviendo al preset instalado:
 
 | Rol | Presets, en orden |
 | :--- | :--- |
-| `boceto` | `c)_Pencil-2`, `c)_Pencil-1_Hard`, `b)_Basic-1` |
-| `tinta` | `d)_Ink-3_Gpen`, `d)_Ink-2_Fineliner`, `b)_Basic-1` |
-| `relleno` | `b)_Basic-1` |
-| `sombra` | `b)_Airbrush_Soft`, `b)_Basic-5_Size_Opacity`, `b)_Basic-1` |
-| `detalle` | `b)_Basic-5_Size_Opacity`, `b)_Basic-1` |
-| `borrador` | `a)_Eraser_Circle`, `a)_Eraser_Soft`, `b)_Basic-1` |
+| `boceto` | `c) Pencil-2`, `c) Pencil-1 Hard`, `b) Basic-1` |
+| `tinta` | `d) Ink-3 Gpen`, `d) Ink-2 Fineliner`, `b) Basic-1` |
+| `relleno` | `b) Basic-1` |
+| `sombra` | `b) Airbrush Soft`, `b) Basic-5 Size Opacity`, `b) Basic-1` |
+| `detalle` | `b) Basic-5 Size Opacity`, `b) Basic-1` |
+| `borrador` | `a) Eraser Circle`, `a) Eraser Soft`, `b) Basic-1` |
 
 Si `## Pinceles` del `.design.md` (o del master) nombra un preset que está instalado, ese gana sobre la lista. La lista vive en `plugin/pykrita/krita_assistant_plugin/pinceles.py`.
 

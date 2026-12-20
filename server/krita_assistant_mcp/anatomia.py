@@ -248,8 +248,8 @@ def svg_huesos(pose=None, ancho=1920, alto=1080):
     grupos.append(_grupo("prop", _linea(prop[0], prop[1], "#5C6B73", 3)))
     cuerpo = "".join(grupos)
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" anatomia="humano" viewBox="0 0 %g %g">%s</svg>'
-        % (ancho, alto, cuerpo)
+        '<svg xmlns="http://www.w3.org/2000/svg" anatomia="humano" width="%g" height="%g" viewBox="0 0 %g %g">%s</svg>'
+        % (ancho, alto, ancho, alto, cuerpo)
     )
 
 
@@ -293,6 +293,6 @@ def svg_volumenes(pose=None, ancho=1920, alto=1080):
         naranja,
     )))
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" anatomia="humano" viewBox="0 0 %g %g">%s</svg>'
-        % (ancho, alto, "".join(grupos))
+        '<svg xmlns="http://www.w3.org/2000/svg" anatomia="humano" width="%g" height="%g" viewBox="0 0 %g %g">%s</svg>'
+        % (ancho, alto, ancho, alto, "".join(grupos))
     )

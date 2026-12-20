@@ -70,7 +70,7 @@ def test_crea_hereda_y_no_borra_decisiones_ni_texto_manual(tmp_path):
     heredado = leer(trabajo, tmp_path)
     assert heredado["efectivo"]["estilo"]["valor"] == "Línea fina de serie."
     assert heredado["efectivo"]["estilo"]["origen"] == "master"
-    assert heredado["efectivo"]["pinceles"]["tinta"]["preset"] == "d)_Ink-3_Gpen"
+    assert heredado["efectivo"]["pinceles"]["tinta"]["preset"] == "d) Ink-3 Gpen"
     assert heredado["efectivo"]["pinceles"]["tinta"]["origen"] == "master"
     assert valor("estilo", prompt="acuarela", trabajo=heredado) == ("acuarela", "prompt")
     assert "la capa de tinta no se toca." in trabajo.read_text(encoding="utf-8")
